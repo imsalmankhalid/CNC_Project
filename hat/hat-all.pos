@@ -1,0 +1,36 @@
+### Footprint positions - created on 2026-08-28T12:21:49 ###
+### Printed by KiCad version 10.0.4
+## Unit = mm, Angle = deg.
+## Side : All
+# Ref     Val                   Package                                                            PosX       PosY       Rot  Side
+J1        GPIO                  PinSocket_2x20_P2.54mm_Vertical                                  8.3700    51.2300  -90.0000  bottom
+C3        100uF_50v             C_Radial_D8.0mm_H11.5mm_P3.50mm                                  3.0000    22.0000    0.0000  top
+C4        10uF_25v              C_Radial_D8.0mm_H11.5mm_P3.50mm                                  3.0000    12.0000    0.0000  top
+D1        LED                   LED_D5.0mm                                                      -8.2700    55.6150    0.0000  top
+D2        LED                   LED_D5.0mm                                                      45.9650    42.0000    0.0000  top
+D3        LED                   LED_D5.0mm                                                      45.9650    31.2950    0.0000  top
+J2        x_axis_motor          TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal    29.4600     4.0325    0.0000  top
+J3        Z_axis_motor          TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal    19.4600     4.0000    0.0000  top
+J4        x_axis_enc            TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal   -11.0000    25.6200  -90.0000  top
+J5        z_axis_enc            TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal   -11.0000    13.0800  -90.0000  top
+J6        Pot                   TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal   -10.4600    35.0800  -90.0000  top
+J7        Limit_switches        TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal    48.0000     4.0000    0.0000  top
+J8        Screw_Terminal_01x02  TerminalBlock_Phoenix_MPT-0,5-2-2.54_1x02_P2.54mm_Horizontal    40.0000     4.0000    0.0000  top
+J9        Barrel_Jack_Switch    BarrelJack_Horizontal                                            0.0000    45.0000    0.0000  top
+J10       Conn_01x10            PinSocket_1x10_P2.54mm_Vertical                                 15.7950    58.7950   90.0000  top
+J12       Speed_sensor          TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal     9.4600     4.0000    0.0000  top
+Q1        IRF4905               TO-220-3_Vertical                                               16.4600    44.0000    0.0000  top
+Q2        IRF4905               TO-220-3_Vertical                                               29.0000    44.0000    0.0000  top
+R5        10k                   R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal                55.0000    14.1900   90.0000  top
+R6        10k                   R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal                58.0000    14.0000   90.0000  top
+R7        10k                   R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal                52.0000    14.1900   90.0000  top
+R8        10k                   R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal                49.0000    14.1900   90.0000  top
+R9        10k                   R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal                -2.0000    51.1900   90.0000  top
+R10       100k                  R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal                41.0000    39.1900   90.0000  top
+R11       100k                  R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal                 7.0000    46.0000  -90.0000  top
+R12       470                   R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal                61.0000    42.0000  180.0000  top
+R13       470                   R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal                61.0000    31.0000  180.0000  top
+U3        74HC245               DIP-20_W7.62mm_Socket                                           38.2400    36.0000  -90.0000  top
+U4        74HC245               DIP-20_W7.62mm_Socket                                           38.1000    24.0000  -90.0000  top
+U6        L7805                 TO-220-3_Vertical                                                3.0000    30.0500    0.0000  top
+## End

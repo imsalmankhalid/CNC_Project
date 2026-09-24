@@ -1,0 +1,19 @@
+Manufacturer Part Number,Quantity,Designators,Description,Note
+SAMYOUNG NXB 50V100 8*11.5,2,C3,100uF 50V THT electrolytic D8xL11.5mm,Search LCSC "100uF 50V through hole D8" if OOS
+JIERR ERG25V10M5X11,2,C4,10uF 25V THT electrolytic D5xL11mm,Search LCSC "10uF 25V through hole" if OOS
+5mm Red LED THT,5,"D1,D2,D3",5mm red indicator LED,Any generic 5mm red; buy a few spares
+2x20 Female Header 2.54mm,1,J1,40-pin GPIO socket for Raspberry Pi,Mounts on BOTTOM side
+1x10 Female Header 2.54mm,1,J10,10-pin socket 2.54mm,
+Phoenix MPT 0.5/3-2.54,4,"J2,J3,J6,J12",3-pin THT terminal block 2.54mm pitch,Generic MPT-0.5 clones are fine and much cheaper
+Phoenix MPT 0.5/4-2.54,3,"J4,J5,J7",4-pin THT terminal block 2.54mm pitch,Generic MPT-0.5 clones are fine and much cheaper
+Phoenix MPT 0.5/2-2.54,1,J8,2-pin THT terminal block 2.54mm pitch,
+DC-005 / PJ-102A,1,J9,DC barrel jack 2.1mm horizontal THT,
+IRF4905,2,"Q1,Q2",P-channel MOSFET TO-220-3,LCSC C520373 - currently OUT OF STOCK at JLC; check LCSC stock
+UNI-ROYAL MFR0W4F1002A50,10,"R5,R6,R7,R8,R9",10k 1/4W metal film THT axial,Sold in multiples - order 50 min
+UNI-ROYAL MFR0W4F1003A50,5,"R10,R11",100k 1/4W metal film THT axial,Sold in multiples - order 50 min
+UNI-ROYAL MFR0W4F4700A50,5,"R12,R13",470R 1/4W metal film THT axial,Sold in multiples - order 50 min
+74HC245N,2,"U3,U4",Octal bus transceiver DIP-20,LCSC C50718
+L7805CV,1,U6,5V 1.5A linear regulator TO-220,LCSC C22378 - add heatsink if Vin>12V
+DIP-20 IC Socket 7.62mm,2,"U3,U4",DIP-20 socket,Required by footprint - not in netlist
+TO-220 Heatsink,3,"Q1,Q2,U6",Clip-on TO-220 heatsink,Optional but recommended
+M2.5 Nylon Standoff Kit,1,"MH1-MH4",M2.5 standoffs + screws for HAT mounting,

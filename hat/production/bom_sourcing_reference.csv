@@ -1,0 +1,23 @@
+Designator,Value,Footprint,LCSC Part #,Suggested MPN,Required Package,Notes
+C3,100uF 50V Electrolytic THT,C_Radial_D8.0mm_H11.5mm_P3.50mm,,SAMYOUNG NXB 50V100 8*11.5,"Through Hole, D8xL11.5mm, P=3.5mm",7805 input cap. Do NOT accept SMD C283643 - wrong package.
+C4,10uF 25V Electrolytic THT,C_Radial_D8.0mm_H11.5mm_P3.50mm,,JIERR ERG25V10M5X11,"Through Hole, D5xL11mm",7805 output cap. Do NOT accept SMD C299260 - wrong package.
+"D1, D2, D3",LED 5mm Red THT,LED_D5.0mm,,Generic 5mm red LED,"Through Hole, D5mm, P=2.54mm",D1 = power-on via R9. D2/D3 = status via R12/R13.
+J1,GPIO 2x20 Female Header,PinSocket_2x20_P2.54mm_Vertical,,Generic 2x20 2.54mm female socket,"Through Hole, 2x20, P=2.54mm",Mounted on BOTTOM side - mates with Raspberry Pi.
+J10,1x10 Female Header,PinSocket_1x10_P2.54mm_Vertical,,Generic 1x10 2.54mm female socket,"Through Hole, 1x10, P=2.54mm",
+J2,Terminal Block 3P - X axis motor,"TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal",,Phoenix MPT 0.5/3-2.54,"Through Hole, 3P, P=2.54mm",
+J3,Terminal Block 3P - Z axis motor,"TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal",,Phoenix MPT 0.5/3-2.54,"Through Hole, 3P, P=2.54mm",
+J4,Terminal Block 4P - X axis encoder,"TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal",,Phoenix MPT 0.5/4-2.54,"Through Hole, 4P, P=2.54mm",
+J5,Terminal Block 4P - Z axis encoder,"TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal",,Phoenix MPT 0.5/4-2.54,"Through Hole, 4P, P=2.54mm",
+J6,Terminal Block 3P - Potentiometer,"TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal",,Phoenix MPT 0.5/3-2.54,"Through Hole, 3P, P=2.54mm",
+J7,Terminal Block 4P - Limit switches,"TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal",,Phoenix MPT 0.5/4-2.54,"Through Hole, 4P, P=2.54mm",
+J8,Terminal Block 2P,"TerminalBlock_Phoenix_MPT-0,5-2-2.54_1x02_P2.54mm_Horizontal",,Phoenix MPT 0.5/2-2.54,"Through Hole, 2P, P=2.54mm",
+J9,DC Barrel Jack 2.1mm Switched,BarrelJack_Horizontal,,Generic DC-005 / PJ-102A,"Through Hole, horizontal, 2.1mm pin",Main DC input. Pin 3 (switch) unconnected by design.
+J12,Terminal Block 3P - Speed sensor,"TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal",,Phoenix MPT 0.5/3-2.54,"Through Hole, 3P, P=2.54mm",
+"Q1, Q2",IRF4905 P-Ch MOSFET,TO-220-3_Vertical,C520373,IRF4905,TO-220-3,Verified THT. Vertical mount - allow clearance/heatsink.
+"R5, R6, R7, R8, R9",10k 1/4W THT,R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal,,UNI-ROYAL MFR0W4F1002A50,"Through Hole, axial, P=7.62mm",Signal pull-ups + D1 LED resistor (R9).
+"R10, R11",100k 1/4W THT,R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal,,UNI-ROYAL MFR0W4F1003A50,"Through Hole, axial, P=7.62mm",MOSFET gate pull-ups (Q1/Q2).
+"R12, R13",470R 1/4W THT,R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal,,UNI-ROYAL MFR0W4F4700A50,"Through Hole, axial, P=7.62mm",LED series resistors. Do NOT accept varistor C268703.
+"U3, U4",74HC245N Octal Bus Transceiver,DIP-20_W7.62mm_Socket,C50718,74HC245N,DIP-20 (7.62mm),Verified THT.
+U6,L7805CV 5V 1.5A Regulator,TO-220-3_Vertical,C22378,L7805CV,TO-220-3,Verified THT. Needs heatsink if Vin >12V under load.
+-,DIP-20 IC Socket 7.62mm,DIP-20_W7.62mm_Socket,,Generic DIP-20 socket 7.62mm,"Through Hole, DIP-20, 7.62mm",Qty 2. Mechanical part required by socket footprint - NOT in netlist. Keep out of JLC BOM.
+"MH1, MH2, MH3, MH4",M2.5 Standoff/Screw,MountingHole_2.7mm_M2.5,,M2.5 nylon standoff set,2.7mm hole,Qty 4. Pi HAT mounting. Non-electrical - keep out of JLC BOM.
