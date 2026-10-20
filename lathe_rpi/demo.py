@@ -365,23 +365,23 @@ def bench(rounds: int = 4, passes: int = 3, rpm: float = 450.0) -> int:
             tm = ThreadingMode(hw)
             tm.enter()
             setup_thread_job(tm, state, length_mm=10.0)
-            cfg.ANIMATION_ENABLED = anim
-            view = WorkView(tm)
-            view.resize(760, 220)
-            view.show()
+            view = None
+            if anim:                                     # "off" = no view object at all, as in the HMI
+                WorkView.paused = False
+                view = WorkView(tm)
+                view.resize(760, 220)
+                view.show()
             for _ in range(passes):
                 tm._launch_pass()
                 while tm._motion_thread.is_alive():
                     app.processEvents()
                     time.sleep(0.002)
-            view.close()
+            if view:
+                view.close()
             hw.shutdown()
-            if not anim and view._frames:
-                print(f"  (discarded an 'off' run that painted {view._frames} frames)")
-                continue
             faults += [tm.fault] if tm.fault else []
             lags[anim] += [float(kv["lag_ms"]) for ev, kv in records if ev == "thread.sync"]
-            if anim and view._frames:
+            if view and view._frames:
                 frames[True].append((view._ms_sum / view._frames, view._ms_max))
 
     def p90(xs):

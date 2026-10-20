@@ -187,3 +187,40 @@ class WorkModel:
 
     def env_z(self, i: int) -> float:
         return self.job.z_lo + (i + 0.5) * self._bin_w
+
+    def hud(self) -> List[Tuple[str, str, str]]:
+        """Data panel rows (label, value, kind) with kind in job|progress|tool.  mm, Ø = diameter."""
+        job, s = self.job, self.mode.setup
+        if job is None:
+            return []
+        z, r = self.tool or (0.0, job.stock_r)
+        tool = [("Tool Z", f"{z:+.3f} mm", "tool"), ("Tool Ø", f"{2 * r:.3f} mm", "tool")]
+        if job.kind == "thread":
+            n = min(s.pass_num + 1, len(s.schedule))
+            return [("Thread", self.mode.current_thread_name, "job"),
+                    ("Pitch", f"{job.pitch:.3f} mm", "job"),
+                    ("Length", f"{job.thread_z[1] - job.thread_z[0]:.2f} mm", "job"),
+                    ("OD", f"Ø {2 * job.stock_r:.3f}", "job"),
+                    ("Pass", f"{s.schedule[n - 1][0]}  (run {n} of {len(s.schedule)})", "progress"),
+                    ("Depth", f"{self.thread_depth_at(z):.3f} / {s.depth_nominal_mm:.3f} mm", "progress"),
+                    ] + tool
+        doc = s.cut_depth_cnt * cfg.X_PITCH / cfg.X_MTR_CNT_PER_REV
+        if job.kind == "radius":
+            rp = s.pass_radii_mm[s.pass_current - 1] if s.pass_current else s.pass_radii_mm[-1]
+            name = "Ball" if s.arc_type == 1 else "Cove"
+            return [(name, f"R {s.arc_radius_mm:.3f}  (Ø {2 * s.arc_radius_mm:.3f})", "job"),
+                    ("Insert", f"r {s.insert_rad_mm:.3f} mm", "job"),
+                    ("Stock", f"Ø {2 * job.stock_r:.3f}", "job"),
+                    ("Pass", f"{s.pass_current} / {s.pass_total}", "progress"),
+                    ("Tool path", f"R {rp:.3f} mm", "progress"),
+                    ("DOC", f"{doc:.3f} mm", "progress"),
+                    ] + tool
+        rs = [r for _, r in job.target]
+        zs = [z for z, _ in job.target]
+        return [("Stock", f"Ø {2 * job.stock_r:.3f}", "job"),
+                ("Finish", f"Ø {2 * min(rs):.3f} .. {2 * max(rs):.3f}", "job"),
+                ("Length", f"{max(zs) - min(zs):.2f} mm", "job"),
+                ("Pass", f"{s.pass_current} / {s.pass_total}", "progress"),
+                ("Cut to", f"Ø {2 * min(self.env):.3f}", "progress"),
+                ("DOC", f"{doc:.3f} mm", "progress"),
+                ] + tool

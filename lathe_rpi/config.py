@@ -246,9 +246,10 @@ DISPLAY_WIDTH   = 800
 DISPLAY_HEIGHT  = 480
 FULLSCREEN      = True        # True = fills touchscreen on RPi; use 'python main.py --windowed' for desktop
 # Live work view (animated part / tool) on the thread, profile and radius screens.
-# Tap the view to toggle it at runtime.  It turns itself off if a frame takes
-# longer than ANIMATION_MAX_FRAME_MS while the machine moves (GIL shared with
-# the motion threads); judge with `python demo.py --bench`.
+# False = the view is not created at all (module not even imported): zero CPU/RAM.
+# True  = shown; tap it to pause (stops its timer, frees its image).  It also pauses
+# itself if frames exceed ANIMATION_MAX_FRAME_MS while the machine moves (GIL shared
+# with the motion threads).  Decide on the Pi with `python demo.py --bench`.
 ANIMATION_ENABLED     = True
 ANIMATION_FPS         = 10
 ANIMATION_MAX_FRAME_MS = 8.0

@@ -11,8 +11,8 @@ from PyQt5.QtCore import Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
-from ui.theme import CLR_ACCENT, CLR_TEXT_DIM
-from ui.work_view import WorkView
+from ui.theme import CLR_ACCENT, CLR_TEXT
+from ui.work_view_slot import add_work_view
 from core.state_manager import get_state
 import config as cfg
 
@@ -87,11 +87,10 @@ class RadiusScreen(QWidget):
         self._sub_info = QLabel("")
         self._sub_info.setAlignment(Qt.AlignCenter)
         self._sub_info.setStyleSheet(
-            f"color: {CLR_TEXT_DIM}; font-size: 15px;"
+            f"color: {CLR_TEXT}; font-size: 15px;"
         )
         root.addWidget(self._sub_info)
-        self._view = WorkView(self._mode)
-        root.addWidget(self._view, 1)
+        self._view = add_work_view(root, self._mode)
 
         nav = QHBoxLayout()
         nav.setSpacing(8)

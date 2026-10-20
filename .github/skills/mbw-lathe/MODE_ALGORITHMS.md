@@ -257,17 +257,33 @@ hardware trace (`lag_ms`, `feed`) and measured parts.
     400-bin envelope; for radius mode the insert circle is subtracted).
   - Threading: drawn analytically as a 60° thread at the real pitch and the
     depth reached so far. The helix rotates with the spindle RPM.
-  - Also drawn: the finished outline (dashed), the tool and the chuck.
+  - Also drawn: the finished outline (dashed), the tool, the chuck, a Z
+    ruler in mm, flat diameters (profile), radius leader (sphere) and the
+    thread length bracket.
+  - **Data panel** on the right: label/value rows from `WorkModel.hud()`
+    (job data white, progress cyan, tool Z/Ø amber). No grey text anywhere
+    in the mode screens.
 - **Data source:** `WorkModel` is Qt-free and tested. It polls
   `MachineState` from the UI thread at `cfg.ANIMATION_FPS`. It only carves
   while `auto_motion` is set, and it only interpolates between snapshots
   inside the stock, so retract chords don't cut.
-- **On/off:** `cfg.ANIMATION_ENABLED`, or tap the view. When off, no timer
-  runs and only a one-line hint is painted.
+- **Config:** `cfg.ANIMATION_ENABLED = False` means the view is never
+  created: `ui/work_view_slot.add_work_view()` adds a plain stretch and
+  `ui.work_view` / `ui.work_model` are not even imported (zero CPU and RAM).
+  When enabled, tapping the view pauses all views: the timer stops and the
+  cached image is released.
 - **Self-protection:** 3 consecutive frames over `ANIMATION_MAX_FRAME_MS`
-  during motion switch the view off globally (`ui.anim disabled=...`). Frames
-  are timed with `thread_time` (CPU) on Linux; on Windows they use wall time,
-  which includes GIL waits.
+  during motion pause all views (`ui.anim disabled=...`). This only acts
+  where frames are timed as CPU time (`thread_time`, Linux/Pi). On Windows,
+  wall time includes GIL waits, so there frame stats are only logged (it was
+  falsely pausing the profile demo).
+- **Tests:** `tests/test_work_view.py` renders the real widget offscreen
+  (`QT_QPA_PLATFORM=offscreen`; simple Qt tests work in pytest, unlike
+  `test_ui_visual.py`). It checks that a disabled config creates and imports
+  nothing (in a subprocess), pause/resume and the timer lifecycle, sphere
+  pixels (ball drawn, cut-away corner empty), that the thread helix moves
+  with the spindle phase, and auto-pause on slow CPU frames only.
+  `tests/test_work_model.py` checks the geometry and every data panel value.
 - **Benchmark:** `python demo.py --bench` runs threading passes on
   `SimInterface` with the view off and on (alternating, several rounds) and
   prints KEEP or DISABLE. On this Windows desktop it measured +0.6 ms median

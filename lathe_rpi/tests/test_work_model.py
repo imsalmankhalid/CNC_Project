@@ -14,6 +14,7 @@ from tests.test_threading_passes import Spindle
 from ui.work_model import WorkModel
 
 SAMPLE_EVERY = 40        # snapshots per N steps: coarse, like a 10 Hz UI timer
+XC = cfg.X_MTR_CNT_PER_REV / cfg.X_PITCH
 
 
 def _run_sampled(mode, state, monkeypatch, run):
@@ -105,3 +106,26 @@ def test_thread_depth_and_silhouette_follow_the_passes(hw_state, monkeypatch):
     assert max(radii) == pytest.approx(job.stock_r)
     crests = sum(1 for a, b in zip(radii, radii[1:]) if a < job.stock_r <= b)
     assert crests == pytest.approx(3.0 / job.pitch, abs=1), "one groove per pitch"
+
+
+def test_data_panel_rows_are_complete_and_correct(hw_state):
+    hw, state = hw_state
+    tm = ThreadingMode(hw)
+    tm.enter()
+    setup_thread_job(tm, state, length_mm=12.0)
+    model = WorkModel(tm)
+    model.update(state)
+    rows = {k: (v, kind) for k, v, kind in model.hud()}
+    assert rows["Thread"][0] == "M10x1.5" and rows["Pitch"][0] == "1.500 mm"
+    assert rows["Length"][0] == "12.00 mm" and rows["OD"][0] == "Ø 9.850"
+    assert rows["Pass"] == (f"Scratch  (run 1 of {len(tm.setup.schedule)})", "progress")
+    assert rows["Tool Ø"][1] == "tool"
+
+    pm = ProfileMode(hw)
+    pm.enter()
+    setup_profile_job(pm, state)
+    model = WorkModel(pm)
+    model.update(state)
+    rows = {k: v for k, v, _ in model.hud()}
+    assert rows["Stock"] == "Ø 20.000" and rows["Finish"] == "Ø 10.000 .. 18.000"
+    assert rows["Length"] == "19.00 mm" and rows["DOC"] == f"{pm.setup.cut_depth_cnt / XC:.3f} mm"
