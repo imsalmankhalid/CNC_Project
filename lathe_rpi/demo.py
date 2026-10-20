@@ -440,6 +440,7 @@ def main() -> None:
     # Build the window with injected hardware
     window = MainWindow(hw=hw)
     window.setWindowTitle("MbW Lathe HMI  –  Live Demo  (Mock Hardware)")
+    window.resize(cfg.DISPLAY_WIDTH, cfg.DISPLAY_HEIGHT)    # the real panel size
     window.show()
 
     if args.job:

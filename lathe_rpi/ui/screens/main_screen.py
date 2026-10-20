@@ -244,15 +244,16 @@ class MainScreen(QWidget):
             b.setObjectName(obj_name or "mode_btn")
             return b
 
-        self._btn_mem_x    = btn("X  M1 ▶")
-        self._btn_zero_x   = btn("ZERO X")
-        self._btn_mem_z    = btn("Z  M1 ▶")
-        self._btn_zero_z   = btn("ZERO Z")
-        self._btn_unit     = btn("mm / in")
-        self._btn_set_stop = btn("SET STOP")
-        self._btn_clr_stop = btn("CLR STOP")
-        self._btn_modes    = btn("MODES ▶")
-        self._btn_exit     = btn("✕ EXIT")
+        # Two-line labels so all buttons fit the 800 px panel.
+        self._btn_mem_x    = btn("X M1\n▶")
+        self._btn_zero_x   = btn("ZERO\nX")
+        self._btn_mem_z    = btn("Z M1\n▶")
+        self._btn_zero_z   = btn("ZERO\nZ")
+        self._btn_unit     = btn("mm /\nin")
+        self._btn_set_stop = btn("SET\nSTOP")
+        self._btn_clr_stop = btn("CLR\nSTOP")
+        self._btn_modes    = btn("MODES\n▶")
+        self._btn_exit     = btn("✕\nEXIT")
         self._btn_estop    = btn("⬛ E-STOP", "danger_btn")
 
         self._btn_mem_x.clicked.connect(self._on_mem_cycle_x)
@@ -270,14 +271,18 @@ class MainScreen(QWidget):
                   self._btn_mem_z, self._btn_zero_z,
                   self._btn_unit, self._btn_set_stop,
                   self._btn_clr_stop, self._btn_modes):
+            b.setStyleSheet("padding: 0 2px; font-size: 14px;")
+            b.setMinimumWidth(56)
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             layout.addWidget(b, stretch=2)
 
         # Compact EXIT button (quit the app – useful on a fullscreen panel).
-        self._btn_exit.setFixedWidth(70)
+        self._btn_exit.setStyleSheet("padding: 0 2px; font-size: 13px;")
+        self._btn_exit.setFixedWidth(56)
         layout.addWidget(self._btn_exit, stretch=0)
 
         layout.addSpacing(6)
-        self._btn_estop.setMinimumWidth(130)
+        self._btn_estop.setMinimumWidth(120)
         layout.addWidget(self._btn_estop, stretch=0)
 
         return bar
@@ -357,7 +362,7 @@ class MainScreen(QWidget):
         self._x_val.setText(f"{sign}{x_disp:.{prec}f}")
         self._x_unit_lbl.setText(unit)
         self._x_mem.setText(f"M{st.active_mem_x + 1}")
-        self._btn_mem_x.setText(f"X  M{st.active_mem_x + 1} \u25b6")
+        self._btn_mem_x.setText(f"X M{st.active_mem_x + 1}\n\u25b6")
 
         # Z display
         z_disp = st.z_display()
@@ -365,7 +370,7 @@ class MainScreen(QWidget):
         self._z_val.setText(f"{sign}{z_disp:.{prec}f}")
         self._z_unit_lbl.setText(unit)
         self._z_mem.setText(f"M{st.active_mem_z + 1}")
-        self._btn_mem_z.setText(f"Z  M{st.active_mem_z + 1} \u25b6")
+        self._btn_mem_z.setText(f"Z M{st.active_mem_z + 1}\n\u25b6")
 
         # RPM
         self._rpm_val.setText(f"{int(st.spindle_rpm):04d}")

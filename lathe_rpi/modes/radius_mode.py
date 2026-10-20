@@ -205,8 +205,10 @@ class RadiusMode(BaseMode):
         x_dir = 1 if self._external else -1
 
         with self._auto_motion():
+            self._pass_actual = {}
             for pass_idx, rp in enumerate(s.pass_radii_mm):
                 s.pass_current = pass_idx + 1
+                self._pass_begin()
                 self._move_to("X", s.x_retract_cnt)
                 self._move_to("Z", s.arc_centre_z + rp * zc)
                 self._move_to("X", s.arc_centre_x)
@@ -231,11 +233,27 @@ class RadiusMode(BaseMode):
                              r_mid=r_mid, r_end=self._radius_now(zc, xc),
                              end_mm=[(st.mtr_pos_z - s.arc_centre_z) / zc, (st.mtr_pos_x - s.arc_centre_x) / xc],
                              mm=dist, s=dt, feed=dist / dt * 60.0 if dt else 0.0, feed_set=feed_mm))
+                self._pass_end(pass_idx)
 
             self._move_to("X", s.x_retract_cnt)
 
         self.step = 50 if self.fault else 40
         self._notify()
+
+    def pass_seconds(self, k: int) -> float:
+        s = self.setup
+        if k >= len(s.pass_radii_mm):
+            return 0.0
+        rp = s.pass_radii_mm[k]
+        feed = max(self._state.feed_rate_mm, cfg.FEED_RATE_MIN_MM)
+        span = math.pi / 2 if self._external else math.pi
+        zc = cfg.Z_MTR_CNT_PER_REV / cfg.Z_PITCH
+        rapid = rp * zc + 2 * abs(s.x_retract_cnt - s.arc_centre_x)
+        return span * rp / feed * 60.0 + rapid / cfg.MAX_STEP_RATE_HZ
+
+    def time_left(self) -> float:
+        s = self.setup
+        return self.time_left_s(max(s.pass_current - 1, 0), s.pass_total)
 
     def _radius_now(self, zc: float, xc: float) -> float:
         """Distance of the tool from the arc centre (mm) - should equal the pass radius."""

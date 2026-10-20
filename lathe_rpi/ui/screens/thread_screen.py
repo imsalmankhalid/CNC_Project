@@ -193,10 +193,13 @@ class ThreadScreen(QWidget):
             )
             self._sub_info.setText("")
         elif step in (30, 31):
-            self._value_display.setText(self._mode.next_pass_label)
+            m = self._mode
+            self._value_display.setText(
+                f"{m.next_pass_label}   ·   {m.format_duration(m.time_left())} left"
+            )
             self._sub_info.setText(
-                f"Rec. RPM: {s.rpm_actual:.0f} (max {self._mode.max_rpm_for_step_rate():.0f})"
-                f"   Pitch: {self._mode.thread_pitch_mm:.3f} mm"
+                f"{len(s.schedule) - s.pass_num} passes to go   ·   Rec. RPM {s.rpm_actual:.0f}"
+                f" (max {m.max_rpm_for_step_rate():.0f})   ·   pitch {m.thread_pitch_mm:.3f} mm"
             )
         elif step == 40:
             self._value_display.setText("✓  DONE")
@@ -204,6 +207,7 @@ class ThreadScreen(QWidget):
 
         if self._mode.fault:
             self._sub_info.setText(f"✕  {self._mode.fault}")
+        self._sub_info.setVisible(bool(self._sub_info.text()))
 
         # Step counter (approximate)
         step_labels = list(self._STEP_LABELS.keys())
@@ -218,6 +222,8 @@ class ThreadScreen(QWidget):
         prec_z = 3 if st.unit_mm else 4
         self._live_x.setText(f"X: {st.x_display():+.{prec_x}f} {u}")
         self._live_z.setText(f"Z: {st.z_display():+.{prec_z}f} {u}")
+        if self._mode.step in (30, 31):   # time left counts down during a pass
+            self._refresh()
 
     def _on_exit(self) -> None:
         self._mode.exit()

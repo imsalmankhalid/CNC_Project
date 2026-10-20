@@ -276,6 +276,7 @@ class ThreadingMode(BaseMode):
         s.schedule = schedule
         s.pass_num = 0
         s.spring_count = 0
+        self._pass_actual = {}
         log.debug(KV("thread.plan", size=_name, pitch=pitch, od=od_nom, od_meas=s.od_meas_offset,
                      pitch_dia=pitch_dia, depth_nom_mm=s.depth_nominal_mm, c391=s.c391_offset,
                      tip=s.tip_pos, total=s.infeed_total, nap=s.nap, rpm_rec=s.rpm_actual,
@@ -307,6 +308,7 @@ class ThreadingMode(BaseMode):
         length = abs(s.z_end - z_from)
 
         with self._auto_motion():
+            self._pass_begin()
             rpm = st.spindle_rpm
             if rpm < 1:
                 raise MotionFault("spindle not turning")
@@ -322,6 +324,7 @@ class ThreadingMode(BaseMode):
             self._cut_synced(self.counts_per_spindle_rev(), z_sign, length)
             self._move_to("X", s.x_retract)
             self._move_to("Z", s.z_start)
+            self._pass_end(s.pass_num)
 
         if not self.fault:
             if label.startswith("Spring"):
@@ -406,3 +409,20 @@ class ThreadingMode(BaseMode):
     def next_pass_label(self) -> str:
         s = self.setup
         return s.schedule[s.pass_num][0] if s.pass_num < len(s.schedule) else "Done"
+
+    def pass_seconds(self, k: int) -> float:
+        """Cut (synced to the spindle) + half a revolution waiting for the index + rapids."""
+        s = self.setup
+        if k >= len(s.schedule):
+            return 0.0
+        _label, infeed, offset = s.schedule[k]
+        rpm = self._state.spindle_rpm if self._state.spindle_rpm > 1 else max(s.rpm_actual, 1.0)
+        z_sign = 1 if s.z_end > s.z_start else -1
+        length = abs(s.z_end - (s.z_start + z_sign * offset))
+        approach = Z_APPROACH_MM * cfg.Z_MTR_CNT_PER_REV / cfg.Z_PITCH
+        rapid = length + 2 * approach + 2 * abs(s.x_retract - (s.tip_pos + infeed))
+        return (length / self.counts_per_spindle_rev() + 0.5) * 60.0 / rpm + rapid / cfg.MAX_STEP_RATE_HZ
+
+    def time_left(self) -> float:
+        s = self.setup
+        return self.time_left_s(s.pass_num, len(s.schedule))

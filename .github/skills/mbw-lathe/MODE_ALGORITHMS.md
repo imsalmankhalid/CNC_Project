@@ -69,6 +69,18 @@ Interlocks elsewhere:
   register `self._step_signal.emit` (a `pyqtSignal(int)`), so Qt queues the
   refresh to the GUI thread. Calling widget methods from a motion thread
   crashed the HMI silently.
+- **Time remaining:** each mode implements `pass_seconds(k)`:
+  - Profile: path length / feed + rapids at the step rate.
+  - Radius: arc length / feed + rapids.
+  - Thread: Z length / counts per rev × 60 / RPM, + half a revolution of
+    index wait, + rapids.
+
+  `BaseMode.time_left_s()` sums the remaining passes and scales them by
+  actual/planned of the passes timed so far (`_pass_begin` / `_pass_end`,
+  clamped 0.5–3×). The screens show it in the big value line ("Pass 4 / 8 ·
+  0:13 left"); the DOC step shows the estimated total. The thread estimate
+  is machining time only; it excludes the operator pressing RUN between
+  passes.
 
 ## Threading (`40_Thread.ino` → `threading_mode.py`)
 
@@ -169,6 +181,7 @@ Interlocks elsewhere:
 | threading | ±2 mm C391 tolerance allowed an outward or about 3× infeed | Check the derived quantity (depth ratio), not the raw input |
 | feed pacing | Per-step `sleep(d / feed)` plus HAL time made the real feed about 70 % of the set value at 300 mm/min | Pace to an absolute schedule; check trace `feed` against `feed_set` |
 | UI | Modes refreshed screens from motion threads; the HMI died after the first thread pass once the view painted continuously | Widgets only on the GUI thread; use a signal |
+| UI | Main screen needed 950 px (one-line button labels), so on the 800×480 panel the right side, including E-STOP, was cut off. Every desktop screenshot was 950 px wide, which hid it | `tests/test_layout_eta.py` checks every screen fits `DISPLAY_WIDTH`×`DISPLAY_HEIGHT`. Measure with real fonts: offscreen Qt without fonts gives wrong sizes, so set `QT_QPA_FONTDIR` |
 
 ## Debug trace (for hardware debugging)
 

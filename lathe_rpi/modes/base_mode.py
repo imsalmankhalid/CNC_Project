@@ -37,6 +37,46 @@ class BaseMode(abc.ABC):
         self._active = False
         self._abort = False
         self.fault: str = ""   # reason the last automatic move stopped, for the UI
+        self._pass_t0: float | None = None   # monotonic start of the running pass
+        self._pass_actual: dict[int, float] = {}   # pass index -> measured seconds
+
+    # ── Time remaining ──────────────────────────────────────────────────────────────────
+
+    def pass_seconds(self, k: int) -> float:
+        """Planned duration of pass k (0-based) from geometry, feed and step rate."""
+        return 0.0
+
+    def _pass_begin(self) -> None:
+        self._pass_t0 = time.monotonic()
+
+    def _pass_end(self, k: int) -> None:
+        if self._pass_t0 is not None:
+            self._pass_actual[k] = time.monotonic() - self._pass_t0
+        self._pass_t0 = None
+
+    def time_left_s(self, next_k: int, total: int) -> float:
+        """Seconds of machining left from pass `next_k` (the running one, if any) to the end.
+
+        Planned times are scaled by actual/planned of the passes already timed, so the
+        estimate absorbs real HAL speed, overhead and feed changes as the job runs.
+        """
+        plan = [self.pass_seconds(k) for k in range(total)]
+        done = [k for k in self._pass_actual if k < total and plan[k] > 0]
+        ratio = 1.0
+        if done:
+            ratio = sum(self._pass_actual[k] for k in done) / sum(plan[k] for k in done)
+            ratio = min(max(ratio, 0.5), 3.0)
+        left = sum(plan[next_k:]) * ratio
+        if self._pass_t0 is not None:
+            left -= min(time.monotonic() - self._pass_t0, plan[next_k] * ratio if next_k < total else 0.0)
+        return max(left, 0.0)
+
+    @staticmethod
+    def format_duration(seconds: float) -> str:
+        s = int(round(seconds))
+        if s >= 3600:
+            return f"{s // 3600} h {s % 3600 // 60:02d} min"
+        return f"{s // 60}:{s % 60:02d}"
 
     # ── Automatic motion helpers ─────────────────────────────────────────────────────────
 
@@ -96,6 +136,7 @@ class BaseMode(abc.ABC):
                            x=st.mtr_pos_x, estop=st.estop, lim_z=st.limit_z, lim_x=st.limit_x))
         finally:
             self._state.auto_motion = False
+            self._pass_t0 = None
 
     @property
     def active(self) -> bool:

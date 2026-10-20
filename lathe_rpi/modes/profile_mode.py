@@ -197,8 +197,10 @@ class ProfileMode(BaseMode):
         xs = s.x_rad_offset[:n]
 
         with self._auto_motion():
+            self._pass_actual = {}
             for pass_idx in range(s.pass_total):
                 s.pass_current = pass_idx + 1
+                self._pass_begin()
                 self._move_to("X", s.x_retract_cnt)
                 self._move_to("Z", zs[0])
                 self._move_to("X", self._pass_x(pass_idx, xs[0]))
@@ -225,11 +227,29 @@ class ProfileMode(BaseMode):
                              level="profile" if finish else s.stock_rad_cnt - (pass_idx + 1) * s.cut_depth_cnt,
                              x_lo=x_lo, depth_mm=(s.stock_rad_cnt - x_lo) * x_mm, mm=dist, s=dt,
                              feed=dist / dt * 60.0 if dt else 0.0, feed_set=feed_mm))
+                self._pass_end(pass_idx)
 
             self._move_to("X", s.x_retract_cnt)
 
         self.step = 50 if self.fault else 40
         self._notify()
+
+    def pass_seconds(self, k: int) -> float:
+        s = self.setup
+        n = s.num_points
+        if n < 2:
+            return 0.0
+        feed = max(self._state.feed_rate_mm, cfg.FEED_RATE_MIN_MM)
+        z_mm = cfg.Z_PITCH / cfg.Z_MTR_CNT_PER_REV
+        x_mm = cfg.X_PITCH / cfg.X_MTR_CNT_PER_REV
+        zs, xs = s.z_pos_offset[:n], s.x_rad_offset[:n]
+        path = sum(math.hypot((zs[i] - zs[i - 1]) * z_mm, (xs[i] - xs[i - 1]) * x_mm) for i in range(1, n))
+        rapid = abs(zs[-1] - zs[0]) + 2 * abs(s.x_retract_cnt - s.stock_rad_cnt)
+        return path / feed * 60.0 + rapid / cfg.MAX_STEP_RATE_HZ
+
+    def time_left(self) -> float:
+        s = self.setup
+        return self.time_left_s(max(s.pass_current - 1, 0), s.pass_total)
 
     # ── UI properties ─────────────────────────────────────────────────────────
 

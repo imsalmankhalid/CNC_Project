@@ -137,17 +137,23 @@ class ProfileScreen(QWidget):
                 f"DOC = {self._mode.doc_mm:.3f} mm"
             )
             self._sub_info.setText(
-                f"Total passes: {self._mode.setup.pass_total}"
+                f"{self._mode.setup.pass_total} passes   ·   est. "
+                f"{self._mode.format_duration(self._mode.time_left())}"
             )
         elif step == 30:
             s = self._mode.setup
             self._value_display.setText(
-                f"Pass {s.pass_current} / {s.pass_total}"
+                f"Pass {s.pass_current} / {s.pass_total}   ·   "
+                f"{self._mode.format_duration(self._mode.time_left())} left"
             )
+            self._sub_info.setText("")
         elif step == 40:
             self._value_display.setText("✓  DONE")
+            self._sub_info.setText("")
         elif step == 50:
             self._value_display.setText(f"STOPPED: {self._mode.fault}")
+            self._sub_info.setText("")
+        self._sub_info.setVisible(bool(self._sub_info.text()))
 
         nav_steps = {7, 20}
         self._btn_dec.setVisible(step in nav_steps)

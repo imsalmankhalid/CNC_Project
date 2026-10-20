@@ -136,16 +136,22 @@ class RadiusScreen(QWidget):
             doc = s.cut_depth_cnt * cfg.X_PITCH / cfg.X_MTR_CNT_PER_REV
             self._value_display.setText(f"DOC = {doc:.3f} mm")
             self._sub_info.setText(
-                f"Total passes: {s.pass_total}   tool path R = {self._mode.path_radius_mm():.3f} mm"
+                f"{s.pass_total} passes   ·   est. {self._mode.format_duration(self._mode.time_left())}"
+                f"   ·   tool path R {self._mode.path_radius_mm():.3f} mm"
             )
         elif step == 30:
             self._value_display.setText(
-                f"Pass {s.pass_current} / {s.pass_total}"
+                f"Pass {s.pass_current} / {s.pass_total}   ·   "
+                f"{self._mode.format_duration(self._mode.time_left())} left"
             )
+            self._sub_info.setText("")
         elif step == 40:
             self._value_display.setText("✓  DONE")
+            self._sub_info.setText("")
         elif step == 50:
             self._value_display.setText(f"✕  {self._mode.fault}")
+            self._sub_info.setText("")
+        self._sub_info.setVisible(bool(self._sub_info.text()))
 
         nav_steps = {0, 2, 13, 20}
         self._btn_dec.setVisible(step in nav_steps)

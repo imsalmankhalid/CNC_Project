@@ -21,7 +21,7 @@ from core.calibration import (
     ACCURACY_IN, AXES, COUNTS_MAX, COUNTS_MIN, LEAD_MAX, LEAD_MIN, TEETH_MAX,
     TEETH_MIN, TRAVEL_MAX, TRAVEL_MIN, CalibrationModel,
 )
-from ui.theme import CLR_ACCENT, CLR_AMBER, CLR_BORDER, CLR_GREEN, CLR_RED, CLR_TEXT_DIM
+from ui.theme import CLR_ACCENT, CLR_AMBER, CLR_BORDER, CLR_GREEN, CLR_RED, CLR_TEXT, CLR_TEXT_DIM
 
 _CONFIRM_TIMEOUT_MS = 4000
 _SLIDER_RES = 1e-4   # in per slider tick, same as the measured stepper
@@ -53,13 +53,13 @@ class _Stepper(QWidget):
         lay.setSpacing(6)
 
         self._label = QLabel(label)
-        self._label.setFixedWidth(128)
-        self._label.setStyleSheet(f"color: {CLR_TEXT_DIM}; font-size: 14px; background: transparent;")
+        self._label.setFixedWidth(112)
+        self._label.setStyleSheet(f"color: {CLR_TEXT}; font-size: 14px; background: transparent;")
         self._minus = self._button("−", -1)
         self._plus = self._button("+", +1)
         self._display = QLabel()
         self._display.setAlignment(Qt.AlignCenter)
-        self._display.setMinimumWidth(90)
+        self._display.setMinimumWidth(72)
         self._display.setFixedHeight(40)
 
         lay.addWidget(self._label)
@@ -122,7 +122,7 @@ def _info_label(height: int = 20) -> QLabel:
     lbl = QLabel()
     lbl.setWordWrap(True)
     lbl.setMinimumHeight(height)
-    lbl.setStyleSheet(f"color: {CLR_TEXT_DIM}; font-size: 13px; background: transparent;")
+    lbl.setStyleSheet(f"color: {CLR_TEXT}; font-size: 13px; background: transparent;")
     return lbl
 
 
@@ -387,9 +387,9 @@ class CalibrationScreen(QWidget):
                 lines.append((f"Apply blocked: {reason}", CLR_RED))
             if not lines:
                 lines = [("No problems found." if self._model.dirty
-                          else "Showing live values. Change a value to begin.", CLR_TEXT_DIM)]
+                          else "Showing live values. Change a value to begin.", CLR_TEXT)]
         shown, extra = lines[:3], len(lines) - 3
         parts = [f'<span style="color:{c}">{html.escape(t)}</span>' for t, c in shown]
         if extra > 0:
-            parts.append(f'<span style="color:{CLR_TEXT_DIM}">+{extra} more</span>')
+            parts.append(f'<span style="color:{CLR_TEXT}">+{extra} more</span>')
         self._message.setText("<br>".join(parts))

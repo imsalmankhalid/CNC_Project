@@ -136,7 +136,7 @@ class WorkView(QWidget):
             return
 
         w, h = self.width(), self.height()
-        panel = min(300.0, w * 0.4)
+        panel = min(262.0, w * 0.36)
         m, top, bot = 8.0, 8.0, float(h - _RULER_H)
         right = w - panel - 2 * m                       # drawing area: [m, right] x [top, bot]
         s = min((right - m) / (job.z_hi - job.z_lo), (bot - top) / (2.5 * job.stock_r))
@@ -296,7 +296,7 @@ class WorkView(QWidget):
         p.fillRect(box, QColor("#161b22"))
         rows = self.model.hud()
         row_h = min(20.0, (box.height() - 22) / max(1, len(rows)))
-        label_w = 78.0
+        label_w = 72.0
         y = box.top() + 4
         for label, value, kind in rows:
             p.setFont(_font(13))
