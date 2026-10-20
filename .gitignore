@@ -29,3 +29,7 @@ logs/
 
 # KiCad lock files
 *.lck
+
+# Machine-specific servo calibration written by the HMI
+lathe_rpi/calibration.json
+lathe_rpi/calibration.tmp

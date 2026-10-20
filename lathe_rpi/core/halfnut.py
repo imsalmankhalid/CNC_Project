@@ -44,6 +44,10 @@ class HalfNutController:
 
     # ── Public API ────────────────────────────────────────────────────────────
 
+    @property
+    def is_feeding(self) -> bool:
+        return self._running
+
     def poll(self) -> None:
         """
         Call this regularly (e.g. every 10 ms from the main loop).
