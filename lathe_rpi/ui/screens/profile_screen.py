@@ -29,6 +29,7 @@ class ProfileScreen(QWidget):
         20: "Set depth of cut (DOC), press OK",
         30: "Profile running...",
         40: "Profile complete!",
+        50: "Profile stopped – check the machine, then EXIT",
     }
 
     def __init__(self, mode: "ProfileMode", parent=None):
@@ -142,11 +143,13 @@ class ProfileScreen(QWidget):
             )
         elif step == 40:
             self._value_display.setText("✓  DONE")
+        elif step == 50:
+            self._value_display.setText(f"STOPPED: {self._mode.fault}")
 
         nav_steps = {7, 20}
         self._btn_dec.setVisible(step in nav_steps)
         self._btn_inc.setVisible(step in nav_steps)
-        self._btn_ok.setVisible(step not in {30, 40})
+        self._btn_ok.setVisible(step not in {30, 40, 50})
 
     def _refresh_dro(self) -> None:
         st = get_state()

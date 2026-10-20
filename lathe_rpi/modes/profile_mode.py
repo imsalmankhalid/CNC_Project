@@ -125,6 +125,7 @@ class ProfileMode(BaseMode):
             s.num_points += 1
         elif self.step == 20:
             s.cut_depth_cnt = max(1, s.cut_depth_cnt + int(0.05 * cfg.X_MTR_CNT_PER_REV / cfg.X_PITCH))
+            self._calc_offsets()
         self._notify()
 
     def select_prev(self) -> None:
@@ -132,22 +133,39 @@ class ProfileMode(BaseMode):
         if self.step == 7 and s.num_points > 2:
             s.num_points -= 1
         elif self.step == 20:
-            s.cut_depth_cnt = max(1, s.cut_depth_cnt - int(0.05 * cfg.X_MTR_CNT_PER_REV / cfg.X_PITCH))
+            s.cut_depth_cnt = max(
+                s.fin_depth_cnt + 1,
+                s.cut_depth_cnt - int(0.05 * cfg.X_MTR_CNT_PER_REV / cfg.X_PITCH),
+            )
+            self._calc_offsets()
         self._notify()
 
     # ── Geometry calculation ──────────────────────────────────────────────────
 
     def _calc_offsets(self) -> None:
-        """Record current motor positions as zero-reference for the profile."""
+        """Copy the recorded points and size the roughing passes.
+
+        Roughing removes stock down to the profile plus the finish allowance;
+        the final pass then follows the profile itself.
+        """
         s = self.setup
         for i in range(s.num_points):
             s.z_pos_offset[i] = s.z_pos[i]
             s.x_rad_offset[i] = s.x_rad[i]
 
-        # Estimate pass count
-        x_range = max(s.x_rad[:s.num_points]) - min(s.x_rad[:s.num_points])
-        rough = max(0, int(x_range / s.cut_depth_cnt))
+        rough_floor = min(s.x_rad[:s.num_points]) + s.fin_depth_cnt
+        to_remove = s.stock_rad_cnt - rough_floor
+        rough = max(0, math.ceil(to_remove / s.cut_depth_cnt))
         s.pass_total = rough + 1  # +1 finish pass
+
+    def _pass_x(self, pass_idx: int, profile_x: float) -> int:
+        """X target for a point on the profile during the given pass."""
+        s = self.setup
+        if pass_idx == s.pass_total - 1:
+            return int(round(profile_x))
+        level = s.stock_rad_cnt - (pass_idx + 1) * s.cut_depth_cnt
+        # Never go below the profile + finish allowance while roughing.
+        return int(round(max(level, profile_x + s.fin_depth_cnt)))
 
     # ── Profile execution ─────────────────────────────────────────────────────
 
@@ -162,96 +180,41 @@ class ProfileMode(BaseMode):
 
     def _run_profile(self) -> None:
         """
-        Iterates rough passes then finish pass.
-        Each pass traverses the multi-point profile using linear interpolation.
+        Rough passes at stock - k*DOC (never below profile + finish allowance),
+        then one finish pass along the profile.  Interpolates at 1-count
+        resolution on the longer axis of each segment.
         """
         s = self.setup
         st = self._state
-        hw = self._hw
+        feed_mm = max(st.feed_rate_mm, cfg.FEED_RATE_MIN_MM)
+        z_mm = cfg.Z_PITCH / cfg.Z_MTR_CNT_PER_REV
+        x_mm = cfg.X_PITCH / cfg.X_MTR_CNT_PER_REV
+        n = s.num_points
+        zs = s.z_pos_offset[:n]
+        xs = s.x_rad_offset[:n]
 
-        feed_mm = st.feed_rate_mm
-        z_pitch = cfg.Z_PITCH
-        x_pitch = cfg.X_PITCH
-        z_mtr   = cfg.Z_MTR_CNT_PER_REV
-        x_mtr   = cfg.X_MTR_CNT_PER_REV
+        with self._auto_motion():
+            for pass_idx in range(s.pass_total):
+                s.pass_current = pass_idx + 1
+                self._move_to("X", s.x_retract_cnt)
+                self._move_to("Z", zs[0])
+                self._move_to("X", self._pass_x(pass_idx, xs[0]))
 
-        total_passes = s.pass_total
+                for seg in range(1, n):
+                    z0, z1 = zs[seg - 1], zs[seg]
+                    x0, x1 = xs[seg - 1], xs[seg]
+                    steps = max(abs(z1 - z0), abs(x1 - x0), 1)
+                    for i in range(1, steps + 1):
+                        frac = i / steps
+                        mz = int(round(z0 + (z1 - z0) * frac)) - st.mtr_pos_z
+                        mx = self._pass_x(pass_idx, x0 + (x1 - x0) * frac) - st.mtr_pos_x
+                        self._move("Z", mz)
+                        self._move("X", mx)
+                        time.sleep(math.hypot(mz * z_mm, mx * x_mm) / feed_mm * 60.0)
 
-        for pass_idx in range(total_passes):
-            if self._abort:
-                break
+            self._move_to("X", s.x_retract_cnt)
 
-            s.pass_current = pass_idx + 1
-            is_finish = (pass_idx == total_passes - 1)
-            doc = s.fin_depth_cnt if is_finish else s.cut_depth_cnt
-
-            # Retract X
-            hw.x_step(s.x_retract_cnt - st.mtr_pos_x)
-            with st.atomic():
-                st.mtr_pos_x = s.x_retract_cnt
-
-            # Return to Z start
-            hw.z_step(s.z_pos_offset[0] - st.mtr_pos_z)
-            with st.atomic():
-                st.mtr_pos_z = s.z_pos_offset[0]
-
-            # Advance X to this pass depth (from stock surface)
-            pass_x_target = s.stock_rad_cnt - doc * (pass_idx + 1)
-            hw.x_step(pass_x_target - st.mtr_pos_x)
-            with st.atomic():
-                st.mtr_pos_x = pass_x_target
-
-            # Traverse profile segments
-            for seg in range(1, s.num_points):
-                if self._abort:
-                    break
-
-                z_start = s.z_pos_offset[seg - 1]
-                z_end   = s.z_pos_offset[seg]
-                x_start = min(pass_x_target, s.x_rad_offset[seg - 1])
-                x_end   = min(pass_x_target, s.x_rad_offset[seg])
-
-                dz = z_end - z_start
-                dx = x_end - x_start
-
-                # Compute segment length and feed timing
-                seg_len_mm = math.sqrt(
-                    (dz * z_pitch / z_mtr) ** 2 +
-                    (dx * x_pitch / x_mtr) ** 2
-                )
-                if seg_len_mm < 0.001:
-                    continue
-
-                # Number of interpolation steps (1-count resolution)
-                steps = max(abs(dz), abs(dx), 1)
-                for i in range(steps):
-                    if self._abort:
-                        break
-                    frac = (i + 1) / steps
-                    z_target = z_start + int(dz * frac)
-                    x_target = x_start + int(dx * frac)
-                    hz = z_target - st.mtr_pos_z
-                    hx = x_target - st.mtr_pos_x
-                    if hz:
-                        hw.z_step(hz)
-                        with st.atomic():
-                            st.mtr_pos_z += hz
-                    if hx:
-                        hw.x_step(hx)
-                        with st.atomic():
-                            st.mtr_pos_x += hx
-
-                    # Per-step delay for feed rate
-                    step_mm = seg_len_mm / steps
-                    step_delay = step_mm / feed_mm * 60.0
-                    time.sleep(max(0.0, step_delay))
-
-        # Final retract
-        hw.x_step(s.x_retract_cnt - st.mtr_pos_x)
-        with st.atomic():
-            st.mtr_pos_x = s.x_retract_cnt
-
-        self.step = 40  # "Profile Complete"
+        self.step = 50 if self.fault else 40
         self._notify()
 
     # ── UI properties ─────────────────────────────────────────────────────────
