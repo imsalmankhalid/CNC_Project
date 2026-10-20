@@ -15,8 +15,13 @@ Two-tier system with a legacy Arduino and a new Raspberry Pi replacement:
 
 ### Raspberry Pi (New — Primary Development Target)
 - **Python 3.13 + PyQt5** HMI on a 7" 800×480 touchscreen
-- ~60% complete, 55/55 tests passing
+- About 90 unit tests (`pytest`); nothing has been run on the real machine yet
 - Entry point: `lathe_rpi/main.py`
+
+> **Before touching threading / profile / radius / motion code, read
+> [MODE_ALGORITHMS.md](MODE_ALGORITHMS.md)**: formulas, Arduino line
+> references, the safety helpers every automatic move must use, past bugs and
+> how to test.
 
 ### Arduino Mega 2560 (Legacy — Reference Only)
 - 14 `.ino` files in `libraries (2)/Lathe_v0.5.25_alpha0.1/`
@@ -27,16 +32,18 @@ Two-tier system with a legacy Arduino and a new Raspberry Pi replacement:
 
 ```
 main.py                    # Entry point, logging setup
-config.py                  # All machine parameters, GPIO pins, ADC config
+config.py                  # Machine parameters, GPIO pins, ADC config, runtime calibration
+calibration.json           # (git-ignored) shop-floor calibration written by the HMI
 log_setup.py               # Rotating file + console logging
 demo.py                    # Desktop demo without hardware
 
 core/
   state_manager.py         # MachineState singleton (thread-safe dataclass)
   motion_controller.py     # Handwheel → servo motion (500µs SCHED_FIFO thread)
-  spindle.py               # RPM from index pulse (interrupt-driven)
+  spindle.py               # RPM + index timestamp from index pulse
   feed_calculator.py       # Potentiometer → feed rate mapping (100ms poll)
-  halfnut.py               # Z-axis auto-feed when half-nut engaged (10ms poll)
+  halfnut.py               # Z-axis auto-feed when half-nut engaged (mode 0 only)
+  calibration.py           # Qt-free calibration model (draft/validate/apply)
 
 hal/
   hardware_interface.py    # Abstract base class for all hardware ops
@@ -45,23 +52,24 @@ hal/
   mock_interface.py        # Desktop/testing mock
 
 modes/
+  base_mode.py             # BaseMode + safe motion helpers (_auto_motion, _move, MotionFault)
   standard_mode.py         # Mode 0: DRO + handwheel following + buttons
-  threading_mode.py        # Mode 1: Thread cutting wizard (17 thread sizes)
+  threading_mode.py        # Mode 1: Thread wizard, 28 Arduino thread sizes, spindle-synced
   profile_mode.py          # Mode 3: Multi-point contour turning (10 points)
-  radius_mode.py           # Mode 4: Arc/sphere turning (0.5° resolution)
-  base_mode.py             # Base class for all modes
+  radius_mode.py           # Mode 4: Arc/sphere turning
 
 ui/
   app.py                   # QMainWindow orchestrator
   theme.py                 # Industrial dark theme stylesheets
   screens/
     main_screen.py         # DRO readout (20Hz refresh)
-    mode_select_screen.py  # Mode selection
+    mode_select_screen.py  # Mode selection + Calibrate button
     thread_screen.py       # Threading wizard UI
     profile_screen.py      # Profile/taper UI
     radius_screen.py       # Radius/sphere UI
+    calibration_screen.py  # Servo calibration (geometry + measured travel)
 
-tests/                     # Unit tests (pytest, 55 tests)
+tests/                     # Unit tests (pytest)
 tests/simulation.py        # Hardware simulation for UI testing
 ```
 
@@ -122,7 +130,10 @@ All modes inherit from `BaseMode` and implement `process()` for state machine lo
 - Config: `ADC_BACKEND = "ads1015"`, `ADC_POT_CHANNEL = 0`
 
 ### Motors
-- Teknic ClearPath SDSK digital servos (step/dir, 800 counts/rev)
+- Teknic ClearPath SDSK digital servos (step/dir, **900 counts/rev**, set in ClearPath MSP)
+- Geometry from `CNC_Lathe_Servo_Calibration.xlsx`: Z 24/60 pulleys, 4 mm lead = 562.5 steps/mm;
+  X 24/24, 4 mm lead = 225 steps/mm.  Adjust via the HMI Calibrate page, not by editing counts.
+- Pi 5 software step output is about 10 kHz (`cfg.MAX_STEP_RATE_HZ`), which caps Z feed and threading RPM
 - Level shifters mandatory (3.3V → 5V TTL)
 
 ## Common Tasks
@@ -141,17 +152,20 @@ All modes inherit from `BaseMode` and implement `process()` for state machine lo
 
 ### Adding a New Mode
 1. Create `modes/new_mode.py` inheriting from `BaseMode`
-2. Assign a mode ID (avoid 0, 1, 3, 4, 999)
-3. Add to `app.py` mode creation and switching logic
-4. Create corresponding screen in `ui/screens/`
-5. Add tests in `tests/`
+2. Assign a mode ID (avoid 0, 1, 3, 4, 90, 999)
+3. Run every automatic move inside `with self._auto_motion():` using `self._move()` / `self._move_to()`
+4. Add to `app.py` mode creation and switching logic
+5. Create corresponding screen in `ui/screens/` (show `mode.fault` on step 50)
+6. Add tests in `tests/` that record tool positions via a spy on `mode._step`
 
 ### Running Tests
 ```bash
 cd lathe_rpi
-python -m pytest tests/ -v              # All unit tests
+python -m pytest tests/ -q --ignore=tests/test_ui_visual.py   # unit tests
 bash run_combined_tests.sh              # Integration tests
 ```
+`test_ui_visual.py` crashes the interpreter on Windows + Python 3.14 (pre-existing);
+smoke-test screens with `MainWindow(hw=MockInterface())` and `win.grab()` instead.
 
 ### Running the Application
 ```bash
@@ -171,8 +185,11 @@ All machine parameters are in `config.py`. Key sections:
 - Logging configuration
 
 ## Important Files to Read First
-- `config.py` — all parameters and pin assignments
+- [MODE_ALGORITHMS.md](MODE_ALGORITHMS.md) — mode math, safety rules, past bugs, test recipes
+- `config.py` — all parameters, pin assignments and runtime calibration
 - `core/state_manager.py` — shared state structure
+- `modes/base_mode.py` — safe motion helpers
 - `hal/hardware_interface.py` — hardware API contract
 - `ui/app.py` — application orchestration
 - `modes/standard_mode.py` — default mode behavior
+- `lathe_rpi/CALIBRATION_SUMMARY.md` — calibration page and open hardware items

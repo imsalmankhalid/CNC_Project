@@ -57,7 +57,7 @@ Captured with `MockInterface`. The Measure shots (07–09) come after an earlier
 
 ### Functional gaps
 - **X DRO shows radius, with no diameter mode.** The spreadsheet warns that 0.001 in on the slide is 0.002 in on diameter. The page shows the diameter error, but the main DRO does not.
-- **Hard-coded 800 counts in `radius_screen.py` line 127** (`doc = s.cut_depth_cnt * 2.0 / 800`). This is now wrong for 900 counts and 4 mm pitch and should use `cfg`.
+- ~~**Hard-coded 800 counts in `radius_screen.py`**~~ Fixed; the mode algorithm fixes are documented in `.github/skills/mbw-lathe/MODE_ALGORITHMS.md`.
 - **Geometry changes rescale the DRO.** Position counts are kept, so Z-stops and memory zeros change physical meaning. There is no prompt to re-zero.
 - **Handwheel ratio and encoder counts are not on the page**, because the spreadsheet does not cover them.
 - **APPLY blocks only on half-nut feed or an active mode.** It does not check whether the handwheel is being turned at that moment.
