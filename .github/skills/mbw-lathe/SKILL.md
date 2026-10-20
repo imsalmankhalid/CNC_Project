@@ -161,8 +161,10 @@ All modes inherit from `BaseMode` and implement `process()` for state machine lo
 ### Running Tests
 ```bash
 cd lathe_rpi
-python -m pytest tests/ -q --ignore=tests/test_ui_visual.py   # unit tests
+run_tests.bat                           # Windows: all unit tests (args go to pytest)
+python -m pytest tests/ -q --ignore=tests/test_ui_visual.py   # any OS
 bash run_combined_tests.sh              # Integration tests
+python log_setup.py logs/lathe.log thread.   # extract debug trace records as JSON
 ```
 `test_ui_visual.py` crashes the interpreter on Windows + Python 3.14 (pre-existing);
 smoke-test screens with `MainWindow(hw=MockInterface())` and `win.grab()` instead.

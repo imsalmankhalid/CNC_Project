@@ -8,7 +8,7 @@ import config as cfg
 from core.halfnut import HalfNutController
 from core.motion_controller import MotionController
 from core.spindle import SpindleMonitor
-from log_setup import KV, parse_kv
+from log_setup import KV, iter_traces, parse_kv
 from modes.base_mode import BaseMode, MotionFault
 
 
@@ -101,3 +101,16 @@ def test_kv_round_trip_and_lazy_formatting():
 
     logging.getLogger("kv.lazy").setLevel(logging.INFO)
     logging.getLogger("kv.lazy").debug(KV("x", v=Boom()))
+
+
+def test_iter_traces_extracts_only_trace_records():
+    log_lines = [
+        "21:47:54 INFO    log_setup: Logging initialised (level=DEBUG console=True file=x)",
+        f"21:47:54 INFO    log_setup: {KV('machine.geometry', z_steps_mm=562.5)}",
+        "21:47:55 DEBUG   core.motion: Z step +1 -> mtr_pos_z=12",
+        f"21:47:56 WARNING modes: {KV('motion.fault', reason='E-STOP', z=5)}",
+    ]
+    recs = list(iter_traces(log_lines))
+    assert [r["event"] for r in recs] == ["machine.geometry", "motion.fault"]
+    assert recs[1] == {"time": "21:47:56", "event": "motion.fault", "reason": "E-STOP", "z": "5"}
+    assert [r["event"] for r in iter_traces(log_lines, "motion.")] == ["motion.fault"]

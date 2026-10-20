@@ -376,6 +376,7 @@ class ThreadingMode(BaseMode):
                 time.sleep(0.00005)
         # max_lag = worst counts behind the spindle; grows when the HAL cannot keep up.
         log.debug(KV("thread.sync", revs=revs, moved=moved, cpr=counts_per_rev, max_lag=max_lag,
+                     lag_ms=max_lag * period_us / counts_per_rev / 1000.0,
                      missed=missed, start_lat_us=start_lat_us, rpm_lo=60e6 / p_hi, rpm_hi=60e6 / p_lo,
                      s=time.monotonic() - t0))
 

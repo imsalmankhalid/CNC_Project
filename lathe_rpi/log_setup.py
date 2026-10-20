@@ -133,3 +133,25 @@ def setup_logging(force: bool = False) -> str | None:
         "machine.geometry", z_steps_mm=cfg.Z_STEPS_PER_MM, x_steps_mm=cfg.X_STEPS_PER_MM,
         z_factor=cfg.Z_CAL_FACTOR, x_factor=cfg.X_CAL_FACTOR, max_step_hz=cfg.MAX_STEP_RATE_HZ))
     return log_path
+
+
+TRACE_PREFIXES = ("machine.", "calib.", "motion.", "profile.", "radius.", "thread.", "halfnut.")
+
+
+def iter_traces(lines, prefix: str = ""):
+    """Yield {time, event, **fields} for each trace line in a log (other lines skipped)."""
+    for line in lines:
+        event, fields = parse_kv(line)
+        if event.startswith(TRACE_PREFIXES) and event.startswith(prefix):
+            yield {"time": line[:8], "event": event, **fields}
+
+
+if __name__ == "__main__":
+    # python log_setup.py [logfile] [event-prefix]  ->  one JSON object per trace record
+    import json
+    import sys
+
+    path = sys.argv[1] if len(sys.argv) > 1 else _resolve_log_path(getattr(cfg, "LOG_FILE", "logs/lathe.log"))
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for rec in iter_traces(f, sys.argv[2] if len(sys.argv) > 2 else ""):
+            print(json.dumps(rec))

@@ -168,10 +168,13 @@ written as `log.debug(KV("event", k=v))` (`log_setup.KV`). Formatting only
 happens if the level is enabled. Spaces in values become `_`. Read records
 back with `log_setup.parse_kv(line) -> (event, {key: str})`.
 
-To extract the trace from a log:
-`Select-String -Path logs/lathe.log -Pattern "(machine|calib|profile|radius|thread|halfnut|motion)\."`.
-Per-step handwheel logs from `core.motion` and `hal.rpi5` are separate and
-much noisier.
+To extract the trace from a log (one JSON object per record):
+`python log_setup.py [logs/lathe.log] [event-prefix]`, for example
+`python log_setup.py logs/lathe.log thread.sync`. From code:
+`log_setup.iter_traces(lines, prefix)`. Per-step handwheel logs from
+`core.motion` and `hal.rpi5` are skipped (they are much noisier). Note that
+test runs also write to `logs/lathe.log`, so look at the timestamps or clear
+the file before a hardware session.
 
 | Event | When | Key fields → what to look for |
 |---|---|---|
@@ -184,7 +187,7 @@ much noisier.
 | `radius.pass` | end of each pass | `rp steps r_mid r_end end_mm=[z,x] feed feed_set`. `r_mid`/`r_end` ≠ `rp` means a path or scale bug |
 | `thread.plan` | tip set | `size pitch od pitch_dia depth_nom_mm c391 tip total nap rpm_rec rpm_max cpr sched=[[infeed,offset],...]` |
 | `thread.pass` | before each cut | `n of label rpm x infeed z_from offset len` |
-| `thread.sync` | after each cut | `revs moved cpr max_lag missed start_lat_us rpm_lo rpm_hi s`. `max_lag` > ~0.1 × `cpr` means Z can't keep up (step rate). `missed` > 0 means index pulses are being lost. A wide `rpm_lo..rpm_hi` means the spindle speed is unstable |
+| `thread.sync` | after each cut | `revs moved cpr max_lag lag_ms missed start_lat_us rpm_lo rpm_hi s`. `lag_ms` is the worst time Z was behind the spindle: on the Pi it should be ~1 ms or less; tens of ms means the step rate or the CPU can't keep up. `missed` > 0 means index pulses are being lost. A wide `rpm_lo..rpm_hi` means the spindle speed is unstable |
 | `halfnut.feed` | end of each feed | `feed_set step delay_us target moved s stop=lever/estop/limit/target/abort feed` |
 
 Tests assert on these records through the `trace` fixture
@@ -193,8 +196,14 @@ event, add an assertion so the trace can't silently drift from the code.
 
 ## How to verify a change
 
-- Unit tests (about 5 s): `cd lathe_rpi; python -m pytest tests/ -q
-  --ignore=tests/test_ui_visual.py`
+- Windows: `lathe_rpi\run_tests.bat` (about 9 s; extra arguments go to
+  pytest, e.g. `run_tests.bat -k thread`). On the Pi or any OS:
+  `cd lathe_rpi; python -m pytest tests/ -q --ignore=tests/test_ui_visual.py`.
+  - `tests/test_mode_wizards.py`: drives each wizard through `confirm()` /
+    `select_*()` like the touch screen, runs the background motion thread to
+    completion, and aborts mid-run with EXIT.
+  - Timing tests allow `HOST_STALL_MS` (25 ms) of desktop scheduler stall;
+    real sync bugs lag a whole revolution (100 ms at 600 rpm).
   - `tests/test_auto_motion.py`: interlocks and `_move` faults.
   - `tests/test_profile_mode.py`, `tests/test_radius_mode.py`: record every
     tool position by spying on `mode._step` and assert the geometry.
