@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
-    QGridLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+    QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 
 from ui.theme import CLR_ACCENT, CLR_TEXT_DIM
@@ -17,7 +17,9 @@ from ui.theme import CLR_ACCENT, CLR_TEXT_DIM
 class ModeSelectScreen(QWidget):
     """Grid of large touch buttons to select an operating mode."""
 
-    mode_selected = pyqtSignal(int)   # emits mode index (0/1/3/4)
+    mode_selected = pyqtSignal(int)   # emits mode index (0/1/3/4); -1 = back; 90 = calibration
+
+    CALIBRATION_ID = 90
 
     _MODES = [
         (0, "DRO\nHandwheel",    "◎"),
@@ -57,7 +59,14 @@ class ModeSelectScreen(QWidget):
 
         root.addLayout(grid)
 
+        bottom = QHBoxLayout()
+        bottom.setSpacing(12)
+        cal_btn = QPushButton("⚙  Calibrate")
+        cal_btn.setMinimumHeight(56)
+        cal_btn.clicked.connect(lambda: self.mode_selected.emit(self.CALIBRATION_ID))
+        bottom.addWidget(cal_btn)
         back_btn = QPushButton("← Back")
         back_btn.setMinimumHeight(56)
         back_btn.clicked.connect(lambda: self.mode_selected.emit(-1))  # -1 = cancel
-        root.addWidget(back_btn)
+        bottom.addWidget(back_btn)
+        root.addLayout(bottom)

@@ -25,6 +25,7 @@ from ui.screens.mode_select_screen import ModeSelectScreen
 from ui.screens.thread_screen import ThreadScreen
 from ui.screens.profile_screen import ProfileScreen
 from ui.screens.radius_screen import RadiusScreen
+from ui.screens.calibration_screen import CalibrationScreen
 
 from core.state_manager import get_state
 from core.motion_controller import MotionController
@@ -81,6 +82,7 @@ class MainWindow(QMainWindow):
     IDX_THREAD  = 2
     IDX_PROFILE = 3
     IDX_RADIUS  = 4
+    IDX_CAL     = 5
 
     def __init__(self, hw=None) -> None:
         super().__init__()
@@ -117,12 +119,14 @@ class MainWindow(QMainWindow):
         self._thread_screen  = ThreadScreen(self._thread_mode)
         self._profile_screen = ProfileScreen(self._profile_mode)
         self._radius_screen  = RadiusScreen(self._radius_mode)
+        self._cal_screen     = CalibrationScreen(self._calibration_block_reason)
 
         self._stack.addWidget(self._main_screen)     # 0
         self._stack.addWidget(self._mode_sel_screen) # 1
         self._stack.addWidget(self._thread_screen)   # 2
         self._stack.addWidget(self._profile_screen)  # 3
         self._stack.addWidget(self._radius_screen)   # 4
+        self._stack.addWidget(self._cal_screen)      # 5
 
         # Wire navigation
         self._std_mode.register_mode_select_callback(self.show_mode_select)
@@ -133,6 +137,7 @@ class MainWindow(QMainWindow):
         self._thread_screen.exit_requested.connect(self._return_to_main)
         self._profile_screen.exit_requested.connect(self._return_to_main)
         self._radius_screen.exit_requested.connect(self._return_to_main)
+        self._cal_screen.exit_requested.connect(self.show_mode_select)
 
         # Keyboard shortcuts (handy on a desktop / with a keyboard attached):
         #   Ctrl+Q  → quit the application
@@ -167,6 +172,14 @@ class MainWindow(QMainWindow):
         self._std_mode.enter()
         self._stack.setCurrentIndex(self.IDX_MAIN)
 
+    def _calibration_block_reason(self):
+        """Why a scale change must wait, or None when it is safe to apply."""
+        if self._halfnut.is_feeding:
+            return "half-nut feed in progress"
+        if self._state.mode != 0:
+            return "a machining mode is active"
+        return None
+
     def _toggle_fullscreen(self) -> None:
         if self.isFullScreen():
             self.showNormal()
@@ -177,6 +190,9 @@ class MainWindow(QMainWindow):
     def _on_mode_selected(self, mode_id: int) -> None:
         if mode_id == -1 or mode_id == 0:
             self._return_to_main()
+            return
+        if mode_id == self._mode_sel_screen.CALIBRATION_ID:
+            self._stack.setCurrentIndex(self.IDX_CAL)
             return
         if mode_id == 1:
             self._thread_mode.enter()
