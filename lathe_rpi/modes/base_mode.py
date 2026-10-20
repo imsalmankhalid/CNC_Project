@@ -8,6 +8,7 @@ state machine and communicates with the UI through MachineState and Qt signals.
 from __future__ import annotations
 import abc
 import logging
+import time
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
@@ -73,6 +74,13 @@ class BaseMode(abc.ABC):
     def _move_to(self, axis: str, target: float) -> None:
         current = self._state.mtr_pos_z if axis == "Z" else self._state.mtr_pos_x
         self._move(axis, int(round(target)) - current)
+
+    @staticmethod
+    def _pace(t0: float, dist_mm: float, feed_mm_min: float) -> None:
+        """Sleep until dist_mm is due at the feed rate; HAL and loop time are absorbed, not added."""
+        wait = t0 + dist_mm / feed_mm_min * 60.0 - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
 
     @contextmanager
     def _auto_motion(self):

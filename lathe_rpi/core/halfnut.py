@@ -36,9 +36,6 @@ log = logging.getLogger("core.halfnut")
 class HalfNutController:
     """Manages electronic feed triggered by the half-nut lever."""
 
-    # Estimated Python overhead per iteration (µs) – tuned empirically
-    _CODE_OVERHEAD_US = 50
-
     def __init__(self, hw: "HardwareInterface") -> None:
         self._hw = hw
         self._state = get_state()
@@ -113,13 +110,8 @@ class HalfNutController:
         step_float = cfg.MTR_MIN_DELAY_US * feed_mm * mtr_cnt / (60.0 * 1_000_000.0 * z_pitch)
         step_size = max(1, round(step_float + 0.5))
 
-        # --- Delay per step batch (seconds): 60 s / batches per minute ---
-        delay_s = (
-            60.0
-            / ((feed_mm / z_pitch) * (mtr_cnt / step_size))
-            - self._CODE_OVERHEAD_US / 1_000_000.0
-        )
-        delay_s = max(0.0, delay_s)
+        # --- Period per step batch (seconds): 60 s / batches per minute ---
+        period_s = 60.0 / ((feed_mm / z_pitch) * (mtr_cnt / step_size))
 
         # --- Snapshot positions for encoder reset after feed ---
         temp_mtr_z = state.mtr_pos_z
@@ -144,7 +136,7 @@ class HalfNutController:
 
         actual_moved = 0
         stop = "abort"
-        t0 = time.monotonic()
+        t0 = next_t = time.monotonic()
 
         while self._running:
             if not self._hw.read_halfnut():
@@ -154,9 +146,11 @@ class HalfNutController:
                 stop = "estop" if state.estop else "limit"
                 break
 
-            # Wait the calculated delay
-            if delay_s > 0:
-                time.sleep(delay_s)
+            # Absolute schedule: HAL step time is absorbed instead of slowing the feed.
+            next_t += period_s
+            wait = next_t - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
 
             # Issue step(s)
             if pre_step > 0:
@@ -178,6 +172,6 @@ class HalfNutController:
             state.mtr_pos_z = temp_mtr_z + actual_moved
 
         dt = time.monotonic() - t0
-        log.debug(KV("halfnut.feed", feed_set=feed_mm, step=step_size, delay_us=delay_s * 1e6,
+        log.debug(KV("halfnut.feed", feed_set=feed_mm, step=step_size, period_us=period_s * 1e6,
                      target=move_dist, moved=actual_moved, s=dt, stop=stop,
                      feed=actual_moved / cfg.Z_STEPS_PER_MM / dt * 60.0 if dt else 0.0))

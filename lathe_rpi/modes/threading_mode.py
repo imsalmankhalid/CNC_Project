@@ -91,7 +91,7 @@ MIN_THREAD_LENGTH_MM = 5.0    # Arduino requires Z start >= 5 mm from Z end
 DEPTH_RATIO = (0.5, 1.5)      # accepted (tip-to-full-depth) / nominal thread depth
 STEP_RATE_MARGIN = 0.8        # leave headroom for catching up to the spindle
 INDEX_TIMEOUT_S = 3.0
-INDEX_LOST_PERIODS = 2.2      # > one missed pulse: spindle stalled, stop Z
+INDEX_LOST_PERIODS = 2.5      # one missed pulse plus jitter is fine; more = spindle stalled
 
 
 @dataclass

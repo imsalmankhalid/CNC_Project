@@ -224,7 +224,7 @@ class RadiusMode(BaseMode):
                     dist += d
                     if i == n // 2:
                         r_mid = self._radius_now(zc, xc)
-                    time.sleep(d / feed_mm * 60.0)
+                    self._pace(t0, dist, feed_mm)
 
                 dt = time.monotonic() - t0
                 log.debug(KV("radius.pass", n=pass_idx + 1, of=s.pass_total, rp=rp, steps=n,

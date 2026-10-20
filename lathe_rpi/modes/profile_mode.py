@@ -217,7 +217,7 @@ class ProfileMode(BaseMode):
                         d = math.hypot(mz * z_mm, mx * x_mm)
                         dist += d
                         x_lo = min(x_lo, st.mtr_pos_x)
-                        time.sleep(d / feed_mm * 60.0)
+                        self._pace(t0, dist, feed_mm)
 
                 dt = time.monotonic() - t0
                 finish = pass_idx == s.pass_total - 1

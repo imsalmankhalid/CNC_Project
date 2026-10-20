@@ -94,7 +94,8 @@ Interlocks elsewhere:
   counts per rev`. The period is re-measured on every pulse, and a missed
   pulse is counted as `round(elapsed / period)` revolutions. The phase may
   run up to 2.0 revolutions (dead-reckoning through one missed pulse); more
-  than 2.2 periods without a pulse raises "spindle index lost". This
+  than 2.5 periods without a pulse raises "spindle index lost" (2.2 gave
+  false stops with a missed pulse plus normal timestamp jitter). This
   replaces the Arduino delay-correction loop (`thrdCutDelay ± 2·deltaDelay`),
   with the same goal of keeping every pass in the same groove.
 - **Touch-off guard (step 11):** the final X is anchored to the C391 touch,

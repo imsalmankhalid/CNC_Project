@@ -16,7 +16,10 @@ import logging
 import pytest
 from hal.mock_interface import MockInterface
 from core.state_manager import reset_state
-from log_setup import parse_kv
+from log_setup import parse_kv, setup_logging
+
+# setup_logging() replaces root handlers; run it before pytest's capture handlers exist.
+setup_logging()
 
 
 @pytest.fixture
