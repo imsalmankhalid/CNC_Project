@@ -123,9 +123,7 @@ class MotionController:
         while self._running:
             t_start = self._hw.micros()
 
-            if not self._state.estop and self._state.mode in (0, 3, 4):
-                self._process_z_handwheel()
-                self._process_x_handwheel()
+            self._handwheel_cycle()
 
             self._check_limits()
 
@@ -133,6 +131,21 @@ class MotionController:
             remaining = self.POLL_US - elapsed
             if remaining > 0:
                 time.sleep(remaining / 1_000_000)
+
+    def _handwheel_cycle(self) -> None:
+        st = self._state
+        if not st.estop and not st.auto_motion and st.mode in (0, 1, 3, 4):
+            self._process_z_handwheel()
+            self._process_x_handwheel()
+        else:
+            self._discard_handwheel()
+
+    def _discard_handwheel(self) -> None:
+        """Drop handwheel input so it is not replayed when following resumes."""
+        self._z_enc_old = self._hw.get_z_encoder()
+        self._x_enc_old = self._hw.get_x_encoder()
+        self._z_enc_buf = 0.0
+        self._x_enc_buf = 0.0
 
     # ── Z-axis handwheel ─────────────────────────────────────────────────────
 

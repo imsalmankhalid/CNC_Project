@@ -59,6 +59,10 @@ class MachineState:
     # ── Emergency stop ────────────────────────────────────────────────────
     estop: bool = False
 
+    # True while a mode drives the servos itself; handwheels and the
+    # half-nut feed must not step the motors meanwhile.
+    auto_motion: bool = False
+
     # ── Internal lock for multi-field atomic updates ──────────────────────
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 

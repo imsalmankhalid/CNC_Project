@@ -55,6 +55,11 @@ class HalfNutController:
         """
         current = self._hw.read_halfnut()
 
+        # Other modes own the Z axis; tracking the lever avoids a feed on return.
+        if self._state.mode != 0 or self._state.auto_motion:
+            self._prev_lever = current
+            return
+
         if not current:
             self._prev_lever = False
             return
