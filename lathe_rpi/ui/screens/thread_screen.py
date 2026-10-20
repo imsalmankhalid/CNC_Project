@@ -32,14 +32,15 @@ class ThreadScreen(QWidget):
         0:  ("Thread Size",      "Select thread size",              True),
         2:  ("Material",         "Select workpiece material",       True),
         4:  ("Cutting Tool",     "Select cutting tool material",    True),
-        6:  ("Turn OD",          "Turn and measure stock OD",       False),
+        6:  ("Turn OD",          "Turn OD, enter measured OD with PREV/NEXT", True),
         8:  ("Set C391 Tool",    "Touch C391 gauge to OD, press OK", False),
         11: ("Set Tool Tip",     "Touch cutting tip to OD, press OK", False),
         20: ("Set X Retract",    "Move X to retract position, press OK", False),
         22: ("Set Z End",        "Move Z to thread end position, press OK", False),
         24: ("Set Z Start",      "Move Z to thread start position, press OK", False),
-        30: ("Run Pass",         "Press RUN to execute next pass",  False),
-        31: ("Pass Complete",    "Pass done – run again or finish", False),
+        30: ("Run Pass",         "Set spindle RPM, then press RUN",  False),
+        31: ("Pass Complete",    "Press RUN for the next pass",      False),
+        40: ("Thread Complete",  "All passes done - check with gauge, then EXIT", False),
     }
 
     def __init__(self, mode: "ThreadingMode", parent=None):
@@ -160,7 +161,7 @@ class ThreadScreen(QWidget):
             self._prompt.setText(prompt)
             self._btn_prev.setVisible(has_nav)
             self._btn_next.setVisible(has_nav)
-            self._btn_ok.setVisible(step not in (30, 31))
+            self._btn_ok.setVisible(step not in (30, 31, 40))
             self._btn_run.setVisible(step in (30, 31))
 
         # Update value display
@@ -175,6 +176,10 @@ class ThreadScreen(QWidget):
         elif step == 4:
             self._value_display.setText(self._mode.current_tool)
             self._sub_info.setText("")
+        elif step == 6:
+            od = self._mode.thread_od_nom_mm
+            self._value_display.setText(f"Measured OD: {od + s.od_meas_offset:.3f} mm")
+            self._sub_info.setText(f"Nominal {od:.3f} mm")
         elif step in (20, 22, 24):
             st = get_state()
             z_mm = st.z_display()
@@ -184,17 +189,18 @@ class ThreadScreen(QWidget):
                 f"X: {x_mm:+.4f} {u}   Z: {z_mm:+.3f} {u}"
             )
             self._sub_info.setText("")
-        elif step == 30:
-            self._value_display.setText(f"Pass {s.pass_num + 1}")
+        elif step in (30, 31):
+            self._value_display.setText(self._mode.next_pass_label)
             self._sub_info.setText(
-                f"Rec. RPM: {s.rpm_actual:.0f}   Pitch: {self._mode.thread_pitch_mm:.3f} mm"
+                f"Rec. RPM: {s.rpm_actual:.0f} (max {self._mode.max_rpm_for_step_rate():.0f})"
+                f"   Pitch: {self._mode.thread_pitch_mm:.3f} mm"
             )
-        elif step == 31:
-            self._value_display.setText(f"Pass {s.pass_num} complete")
-            spring_rem = s.auto_spring - s.spring_count
-            self._sub_info.setText(
-                f"Spring passes remaining: {spring_rem}"
-            )
+        elif step == 40:
+            self._value_display.setText("✓  DONE")
+            self._sub_info.setText(f"{s.nap} passes + {s.spring_count} spring")
+
+        if self._mode.fault:
+            self._sub_info.setText(f"✕  {self._mode.fault}")
 
         # Step counter (approximate)
         step_labels = list(self._STEP_LABELS.keys())
