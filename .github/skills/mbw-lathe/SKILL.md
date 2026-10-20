@@ -49,7 +49,8 @@ hal/
   hardware_interface.py    # Abstract base class for all hardware ops
   rpi_interface.py         # pigpio backend (RPi 4)
   rpi5_interface.py        # gpiozero backend (RPi 5)
-  mock_interface.py        # Desktop/testing mock
+  mock_interface.py        # Desktop/testing mock (instant, ideal)
+  sim_interface.py         # Realistic sim: step time, backlash, physical limits, noisy spindle
 
 modes/
   base_mode.py             # BaseMode + safe motion helpers (_auto_motion, _move, MotionFault)
@@ -61,6 +62,8 @@ modes/
 ui/
   app.py                   # QMainWindow orchestrator
   theme.py                 # Industrial dark theme stylesheets
+  work_model.py            # Qt-free model of the part being cut (tested)
+  work_view.py             # Live animated work view (cfg.ANIMATION_ENABLED, tap to toggle)
   screens/
     main_screen.py         # DRO readout (20Hz refresh)
     mode_select_screen.py  # Mode selection + Calibrate button
@@ -165,6 +168,8 @@ run_tests.bat                           # Windows: all unit tests (args go to py
 python -m pytest tests/ -q --ignore=tests/test_ui_visual.py   # any OS
 bash run_combined_tests.sh              # Integration tests
 python log_setup.py logs/lathe.log thread.   # extract debug trace records as JSON
+python demo.py --job thread|sphere|profile   # simulated job with the live work view
+python demo.py --bench                  # does the work view disturb motion timing? (run on the Pi)
 ```
 `test_ui_visual.py` crashes the interpreter on Windows + Python 3.14 (pre-existing);
 smoke-test screens with `MainWindow(hw=MockInterface())` and `win.grab()` instead.

@@ -61,6 +61,14 @@ Interlocks elsewhere:
   the lever, E-stop, `limit_z`/`limit_z_plus` or the Z-stop target.
 - `SpindleMonitor` publishes `state.spindle_index_time_us` /
   `spindle_prev_index_us` (in `hw.micros()` time).
+- **Feed pacing:** `BaseMode._pace(t0, dist_mm, feed)` sleeps until the
+  distance is due on an absolute schedule (the half-nut uses `next_t +=
+  period`). Never `sleep(step / feed)` per step, because the HAL step time and
+  loop overhead then add up and the real feed comes out slow.
+- **Qt thread rule:** modes call `_notify()` from motion threads. Screens
+  register `self._step_signal.emit` (a `pyqtSignal(int)`), so Qt queues the
+  refresh to the GUI thread. Calling widget methods from a motion thread
+  crashed the HMI silently.
 
 ## Threading (`40_Thread.ino` → `threading_mode.py`)
 
@@ -159,6 +167,8 @@ Interlocks elsewhere:
 | half-nut | Handwheel could step Z mid-feed (overwritten at the end); no E-stop or `limit_z` check | Every automatic Z mover sets `auto_motion` |
 | threading | Phase capped at 1.0, so one missed index pulse froze Z for a whole revolution (`max_lag` ≈ 1 rev) | Dead-reckon through one pulse, fault after 2.2 |
 | threading | ±2 mm C391 tolerance allowed an outward or about 3× infeed | Check the derived quantity (depth ratio), not the raw input |
+| feed pacing | Per-step `sleep(d / feed)` plus HAL time made the real feed about 70 % of the set value at 300 mm/min | Pace to an absolute schedule; check trace `feed` against `feed_set` |
+| UI | Modes refreshed screens from motion threads; the HMI died after the first thread pass once the view painted continuously | Widgets only on the GUI thread; use a signal |
 
 ## Debug trace (for hardware debugging)
 
@@ -189,7 +199,8 @@ the file before a hardware session.
 | `thread.plan` | tip set | `size pitch od pitch_dia depth_nom_mm c391 tip total nap rpm_rec rpm_max cpr sched=[[infeed,offset],...]` |
 | `thread.pass` | before each cut | `n of label rpm x infeed z_from offset len` |
 | `thread.sync` | after each cut | `revs moved cpr max_lag lag_ms missed start_lat_us rpm_lo rpm_hi s`. `lag_ms` is the worst time Z was behind the spindle: on the Pi it should be ~1 ms or less; tens of ms means the step rate or the CPU can't keep up. `missed` > 0 means index pulses are being lost. A wide `rpm_lo..rpm_hi` means the spindle speed is unstable |
-| `halfnut.feed` | end of each feed | `feed_set step delay_us target moved s stop=lever/estop/limit/target/abort feed` |
+| `halfnut.feed` | end of each feed | `feed_set step period_us target moved s stop=lever/estop/limit/target/abort feed` |
+| `ui.anim` | every 100 frames / when auto-disabled (WARNING) | `kind frames avg_ms max_ms` or `disabled=...`. Compare with `thread.sync lag_ms` at the same time |
 
 Tests assert on these records through the `trace` fixture
 (`tests/conftest.py`: `trace("thread.sync") -> [dict]`). If you add an
@@ -197,9 +208,14 @@ event, add an assertion so the trace can't silently drift from the code.
 
 ## How to verify a change
 
-- Windows: `lathe_rpi\run_tests.bat` (about 9 s; extra arguments go to
+- Windows: `lathe_rpi\run_tests.bat` (about 25 s; extra arguments go to
   pytest, e.g. `run_tests.bat -k thread`). On the Pi or any OS:
   `cd lathe_rpi; python -m pytest tests/ -q --ignore=tests/test_ui_visual.py`.
+  - `tests/test_sim_realism.py`: runs the modes on `SimInterface` (below)
+    with the real `SpindleMonitor` and judges them through the trace.
+  - `tests/test_work_model.py`: the live work view's model, fed coarse
+    snapshots during real runs, must reproduce the sphere (√(R²−z²)), the
+    profile and the thread depth/pitch.
   - `tests/test_mode_wizards.py`: drives each wizard through `confirm()` /
     `select_*()` like the touch screen, runs the background motion thread to
     completion, and aborts mid-run with EXIT.
@@ -219,14 +235,60 @@ event, add an assertion so the trace can't silently drift from the code.
 - Run timing-sensitive tests several times
   (`1..5 | % { python -m pytest ... }`).
 
+## Simulated machine (`hal/sim_interface.py`)
+
+`SimInterface` is a drop-in `MockInterface` with real-world costs:
+`step_us` per step (blocks the caller, like the Pi 5 HAL), backlash per axis
+(`physical[axis]` is where the carriage really is), limit switches at
+physical positions (`limits={("X", "+"): counts}`), and
+`start_spindle(rpm, jitter_us, rpm_noise, drop_every)`, which drives the real
+`SpindleMonitor` callback. Its waits yield the GIL (`sleep(0)`) like the real
+HAL; a pure busy-spin delayed other threads' timestamps by about 5 ms.
+
+The tests can't model servo following error, cutting forces or the Pi CPU.
+For those, run the suite and the benchmark **on the Pi**, then compare the
+hardware trace (`lag_ms`, `feed`) and measured parts.
+
+## Live work view (`ui/work_model.py`, `ui/work_view.py`)
+
+- **What it draws:** the part being turned as a shaded cylinder silhouette
+  in the empty area of the thread, profile and radius screens.
+  - Profile and radius: the part is carved from the tool positions (a
+    400-bin envelope; for radius mode the insert circle is subtracted).
+  - Threading: drawn analytically as a 60° thread at the real pitch and the
+    depth reached so far. The helix rotates with the spindle RPM.
+  - Also drawn: the finished outline (dashed), the tool and the chuck.
+- **Data source:** `WorkModel` is Qt-free and tested. It polls
+  `MachineState` from the UI thread at `cfg.ANIMATION_FPS`. It only carves
+  while `auto_motion` is set, and it only interpolates between snapshots
+  inside the stock, so retract chords don't cut.
+- **On/off:** `cfg.ANIMATION_ENABLED`, or tap the view. When off, no timer
+  runs and only a one-line hint is painted.
+- **Self-protection:** 3 consecutive frames over `ANIMATION_MAX_FRAME_MS`
+  during motion switch the view off globally (`ui.anim disabled=...`). Frames
+  are timed with `thread_time` (CPU) on Linux; on Windows they use wall time,
+  which includes GIL waits.
+- **Benchmark:** `python demo.py --bench` runs threading passes on
+  `SimInterface` with the view off and on (alternating, several rounds) and
+  prints KEEP or DISABLE. On this Windows desktop it measured +0.6 ms median
+  sync lag and 1.5 ms average frames (KEEP). **Run it on the Pi**: that is the
+  number that decides.
+- **Demo:** `python demo.py --job thread|sphere|profile [--shot DIR]` runs a
+  real job on `SimInterface` in the full HMI.
+
 ## Still open
 
 - Nothing has been run on the real Pi and servos.
-- The Z step-rate ceiling (`MAX_STEP_RATE_HZ`, about 10 kHz with software
-  timing) limits threading RPM, for example to about 568 RPM for M10×1.5.
-  It needs a bench measurement, or hardware-timed pulses.
+- The Z step-rate ceiling (`MAX_STEP_RATE_HZ`, assumed 10 kHz) limits
+  threading RPM, for example to about 568 RPM for M10×1.5. The Pi 5 HAL makes
+  two `sleep(50 µs)` calls per step, and Linux sleep overshoot could make
+  that closer to 5 kHz. Measure it, or use hardware-timed pulses.
+- With `DEBUG_HAL = True` the Pi 5 HAL logs every step batch. That costs
+  motion timing; turn it off for production cuts.
+- In the full HMI on Windows, thread-sync `lag_ms` reached 16–90 ms (GIL
+  contention between the UI, the 500 µs motion poll and the spindle
+  thread). It is not caused by the work view (benchmark: +0.6 ms). Check it
+  on the Pi.
 - Profile corner offsets, the radius face/diameter workflow, diameter mode,
   backlash compensation and handwheel velocity banding (`motion_controller`
   TEMPORARY block) are not done.
-- Screen callbacks are fired from motion threads (`_notify()`). They should
-  be marshalled to the Qt thread with signals.

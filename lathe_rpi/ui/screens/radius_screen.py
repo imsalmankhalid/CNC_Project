@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 from ui.theme import CLR_ACCENT, CLR_TEXT_DIM
+from ui.work_view import WorkView
 from core.state_manager import get_state
 import config as cfg
 
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 
 class RadiusScreen(QWidget):
     exit_requested = pyqtSignal()
+    _step_signal = pyqtSignal(int)   # modes notify from motion threads; Qt queues to the GUI thread
 
     _STEP_LABELS = {
         0:  "Choose arc type",
@@ -39,7 +41,8 @@ class RadiusScreen(QWidget):
     def __init__(self, mode: "RadiusMode", parent=None):
         super().__init__(parent)
         self._mode = mode
-        self._mode.register_step_changed(self._on_step_changed)
+        self._step_signal.connect(self._on_step_changed)
+        self._mode.register_step_changed(self._step_signal.emit)
         self._build_ui()
         self._refresh()
         self._dro_timer = QTimer(self)
@@ -87,7 +90,8 @@ class RadiusScreen(QWidget):
             f"color: {CLR_TEXT_DIM}; font-size: 15px;"
         )
         root.addWidget(self._sub_info)
-        root.addStretch()
+        self._view = WorkView(self._mode)
+        root.addWidget(self._view, 1)
 
         nav = QHBoxLayout()
         nav.setSpacing(8)
@@ -156,6 +160,8 @@ class RadiusScreen(QWidget):
         prec_z = 3 if st.unit_mm else 4
         self._live_x.setText(f"X: {st.x_display():+.{prec_x}f} {u}")
         self._live_z.setText(f"Z: {st.z_display():+.{prec_z}f} {u}")
+        if self._mode.step == 30:   # pass counter advances in the motion thread
+            self._refresh()
 
     def _on_exit(self) -> None:
         self._mode.exit()

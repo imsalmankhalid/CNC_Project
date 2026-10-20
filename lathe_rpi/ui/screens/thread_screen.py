@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ui.theme import CLR_ACCENT, CLR_AMBER, CLR_TEXT_DIM
+from ui.work_view import WorkView
 from core.state_manager import get_state
 
 if TYPE_CHECKING:
@@ -26,6 +27,7 @@ class ThreadScreen(QWidget):
     """Touch wizard for external thread cutting setup and execution."""
 
     exit_requested = pyqtSignal()
+    _step_signal = pyqtSignal(int)   # modes notify from motion threads; Qt queues to the GUI thread
 
     # Human-readable step descriptions (maps to mode.step values)
     _STEP_LABELS = {
@@ -46,7 +48,8 @@ class ThreadScreen(QWidget):
     def __init__(self, mode: "ThreadingMode", parent=None):
         super().__init__(parent)
         self._mode = mode
-        self._mode.register_step_changed(self._on_step_changed)
+        self._step_signal.connect(self._on_step_changed)
+        self._mode.register_step_changed(self._step_signal.emit)
         self._build_ui()
         self._refresh()
         # Refresh live DRO at 10 Hz
@@ -110,7 +113,8 @@ class ThreadScreen(QWidget):
         )
         root.addWidget(self._sub_info)
 
-        root.addStretch()
+        self._view = WorkView(self._mode)
+        root.addWidget(self._view, 1)
 
         # Navigation buttons
         nav = QHBoxLayout()
