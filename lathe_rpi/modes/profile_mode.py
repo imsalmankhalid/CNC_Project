@@ -16,7 +16,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, List, Optional
 
-from .base_mode import BaseMode
+from .base_mode import BaseMode, KV, log
 import config as cfg
 
 if TYPE_CHECKING:
@@ -157,6 +157,9 @@ class ProfileMode(BaseMode):
         to_remove = s.stock_rad_cnt - rough_floor
         rough = max(0, math.ceil(to_remove / s.cut_depth_cnt))
         s.pass_total = rough + 1  # +1 finish pass
+        log.debug(KV("profile.plan", stock=s.stock_rad_cnt, retract=s.x_retract_cnt, floor=rough_floor,
+                     doc=s.cut_depth_cnt, fin=s.fin_depth_cnt, passes=s.pass_total,
+                     pts=list(zip(s.z_pos[:s.num_points], s.x_rad[:s.num_points]))))
 
     def _pass_x(self, pass_idx: int, profile_x: float) -> int:
         """X target for a point on the profile during the given pass."""
@@ -199,6 +202,7 @@ class ProfileMode(BaseMode):
                 self._move_to("X", s.x_retract_cnt)
                 self._move_to("Z", zs[0])
                 self._move_to("X", self._pass_x(pass_idx, xs[0]))
+                t0, dist, x_lo = time.monotonic(), 0.0, st.mtr_pos_x
 
                 for seg in range(1, n):
                     z0, z1 = zs[seg - 1], zs[seg]
@@ -210,7 +214,17 @@ class ProfileMode(BaseMode):
                         mx = self._pass_x(pass_idx, x0 + (x1 - x0) * frac) - st.mtr_pos_x
                         self._move("Z", mz)
                         self._move("X", mx)
-                        time.sleep(math.hypot(mz * z_mm, mx * x_mm) / feed_mm * 60.0)
+                        d = math.hypot(mz * z_mm, mx * x_mm)
+                        dist += d
+                        x_lo = min(x_lo, st.mtr_pos_x)
+                        time.sleep(d / feed_mm * 60.0)
+
+                dt = time.monotonic() - t0
+                finish = pass_idx == s.pass_total - 1
+                log.debug(KV("profile.pass", n=pass_idx + 1, of=s.pass_total,
+                             level="profile" if finish else s.stock_rad_cnt - (pass_idx + 1) * s.cut_depth_cnt,
+                             x_lo=x_lo, depth_mm=(s.stock_rad_cnt - x_lo) * x_mm, mm=dist, s=dt,
+                             feed=dist / dt * 60.0 if dt else 0.0, feed_set=feed_mm))
 
             self._move_to("X", s.x_retract_cnt)
 

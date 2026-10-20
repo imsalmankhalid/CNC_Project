@@ -108,6 +108,8 @@ def apply_calibration(values: dict, persist: bool = True) -> None:
             value = values[ax][key]
             g[f"{ax}_{name}"] = int(round(value)) if key in _INT_FIELDS else float(value)
     recompute_derived()
+    _log.info("calib.apply z_steps_mm=%.6g x_steps_mm=%.6g z_factor=%.6g x_factor=%.6g persist=%s",
+              Z_STEPS_PER_MM, X_STEPS_PER_MM, Z_CAL_FACTOR, X_CAL_FACTOR, persist)
     if persist:
         tmp = CALIBRATION_FILE.with_suffix(".tmp")
         tmp.write_text(_json.dumps(get_calibration(), indent=2))

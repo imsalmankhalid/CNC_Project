@@ -50,7 +50,7 @@ def _arc_samples(path, rp, x_sign):
 
 
 @pytest.mark.parametrize("arc_type,expected_rp,x_sign", [(1, R + INS, 1), (0, R - INS, -1)])
-def test_finish_pass_radius_and_direction(hw_state, monkeypatch, arc_type, expected_rp, x_sign):
+def test_finish_pass_radius_and_direction(hw_state, monkeypatch, trace, arc_type, expected_rp, x_sign):
     hw, state = hw_state
     rm = _setup(hw, state, arc_type, stock_above_centre_mm=20.0 if arc_type else -2.0)
     paths = _run_recording(rm, state, monkeypatch)
@@ -65,6 +65,15 @@ def test_finish_pass_radius_and_direction(hw_state, monkeypatch, arc_type, expec
     else:
         assert abs(end_z + expected_rp) < 0.01 and abs(end_x) < 0.01   # ends across the cove
     assert rm.step == 40 and not rm.fault
+
+    plan = trace("radius.plan")[-1]
+    assert plan["type"] == ("ext" if arc_type else "int")
+    assert float(plan["rp"]) == pytest.approx(expected_rp)
+    passes = trace("radius.pass")
+    assert len(passes) == rm.setup.pass_total
+    for p in passes:   # mid-arc and end point must sit on the pass radius
+        assert float(p["r_mid"]) == pytest.approx(float(p["rp"]), abs=0.01)
+        assert float(p["r_end"]) == pytest.approx(float(p["rp"]), abs=0.01)
 
 
 def test_external_roughing_goes_outside_in(hw_state):
@@ -97,9 +106,12 @@ def test_insert_larger_than_internal_radius_is_rejected(hw_state):
     assert rm.step == 13 and rm.fault
 
 
-def test_estop_stops_arc(hw_state):
+def test_estop_stops_arc(hw_state, trace):
     hw, state = hw_state
     rm = _setup(hw, state, 1, stock_above_centre_mm=20.0)
     state.estop = True
     rm._run_arc()
     assert rm.step == 50 and rm.fault == "E-STOP"
+    (fault,) = trace("motion.fault")
+    assert fault["reason"] == "E-STOP" and fault["estop"] == "True"
+    assert trace("radius.pass") == [], "no pass completed"

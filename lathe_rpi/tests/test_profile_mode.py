@@ -83,13 +83,34 @@ def test_finish_pass_follows_profile(hw_state, monkeypatch):
     assert min(x for _, x in finish) == min(s.x_rad[:3])
 
 
-def test_limit_switch_stops_profile(hw_state):
+def test_limit_switch_stops_profile(hw_state, trace):
     hw, state = hw_state
     pm = _setup(hw, state, [(0, 1.0), (-1, 1.0)])
     state.limit_x = True
     pm._run_profile()
     assert pm.step == 50 and "limit" in pm.fault
     assert not state.auto_motion
+    (fault,) = trace("motion.fault")
+    assert fault["mode"] == "ProfileMode" and fault["lim_x"] == "True"
+    assert int(fault["x"]) == state.mtr_pos_x
+
+
+def test_trace_describes_every_pass(hw_state, monkeypatch, trace):
+    hw, state = hw_state
+    pm = _setup(hw, state, [(0, 3.0), (-2, 3.0), (-4, 1.0)])
+    s = pm.setup
+    pm._calc_offsets()
+    _run_recording(pm, state, monkeypatch)
+    plan = trace("profile.plan")[-1]
+    assert int(plan["passes"]) == s.pass_total and int(plan["floor"]) == min(s.x_rad[:3]) + s.fin_depth_cnt
+    passes = trace("profile.pass")
+    assert [int(p["n"]) for p in passes] == list(range(1, s.pass_total + 1))
+    depths = [float(p["depth_mm"]) for p in passes]
+    doc_mm = s.cut_depth_cnt / XC
+    assert all(b - a <= doc_mm + 1e-3 for a, b in zip([0.0] + depths, depths[:-1])), "rough DOC exceeded"
+    assert depths[-1] == pytest.approx(3.0, abs=1 / XC), "finish pass must reach the profile"
+    assert passes[-1]["level"] == "profile"
+    assert all(float(p["mm"]) > 0 and float(p["feed_set"]) > 0 for p in passes)
 
 
 def test_finish_doc_cannot_exceed_rough_doc(hw_state):

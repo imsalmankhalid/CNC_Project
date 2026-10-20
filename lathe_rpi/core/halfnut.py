@@ -18,15 +18,19 @@ Key differences from Arduino version
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from typing import TYPE_CHECKING
 
 import config as cfg
+from log_setup import KV
 from .state_manager import get_state
 
 if TYPE_CHECKING:
     from hal.hardware_interface import HardwareInterface
+
+log = logging.getLogger("core.halfnut")
 
 
 class HalfNutController:
@@ -87,6 +91,15 @@ class HalfNutController:
         self._feed_thread.start()
 
     def _feed_loop(self) -> None:
+        # The handwheel must not step Z mid-feed: the feed overwrites mtr_pos_z at the end.
+        self._state.auto_motion = True
+        try:
+            self._feed()
+        finally:
+            self._state.auto_motion = False
+            self._running = False
+
+    def _feed(self) -> None:
         """
         Mirror of Arduino zMotorFeed() while loop.
         Runs until lever released, stop position reached, or limit triggered.
@@ -100,11 +113,10 @@ class HalfNutController:
         step_float = cfg.MTR_MIN_DELAY_US * feed_mm * mtr_cnt / (60.0 * 1_000_000.0 * z_pitch)
         step_size = max(1, round(step_float + 0.5))
 
-        # --- Delay per step batch (seconds) ---
+        # --- Delay per step batch (seconds): 60 s / batches per minute ---
         delay_s = (
-            1.0
+            60.0
             / ((feed_mm / z_pitch) * (mtr_cnt / step_size))
-            / 60.0
             - self._CODE_OVERHEAD_US / 1_000_000.0
         )
         delay_s = max(0.0, delay_s)
@@ -131,14 +143,15 @@ class HalfNutController:
             )
 
         actual_moved = 0
+        stop = "abort"
+        t0 = time.monotonic()
 
         while self._running:
-            # --- Stop if lever released ---
             if not self._hw.read_halfnut():
+                stop = "lever"
                 break
-
-            # --- Stop if limit triggered ---
-            if state.limit_z_plus:
+            if state.estop or state.limit_z or state.limit_z_plus:
+                stop = "estop" if state.estop else "limit"
                 break
 
             # Wait the calculated delay
@@ -154,8 +167,8 @@ class HalfNutController:
                 self._hw.z_step(step_size)
                 actual_moved += step_size
 
-            # Check stop condition
             if actual_moved >= move_dist:
+                stop = "target"
                 break
 
         # --- Encoder reset (same as Arduino post-feed housekeeping) ---
@@ -164,4 +177,7 @@ class HalfNutController:
         with state.atomic():
             state.mtr_pos_z = temp_mtr_z + actual_moved
 
-        self._running = False
+        dt = time.monotonic() - t0
+        log.debug(KV("halfnut.feed", feed_set=feed_mm, step=step_size, delay_us=delay_s * 1e6,
+                     target=move_dist, moved=actual_moved, s=dt, stop=stop,
+                     feed=actual_moved / cfg.Z_STEPS_PER_MM / dt * 60.0 if dt else 0.0))

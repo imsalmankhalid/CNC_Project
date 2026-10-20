@@ -1,4 +1,6 @@
-"""Tests for the automatic-motion interlock and the safe move helpers."""
+"""Tests for the automatic-motion interlock, the safe move helpers and the KV trace format."""
+
+import logging
 
 import pytest
 
@@ -6,6 +8,7 @@ import config as cfg
 from core.halfnut import HalfNutController
 from core.motion_controller import MotionController
 from core.spindle import SpindleMonitor
+from log_setup import KV, parse_kv
 from modes.base_mode import BaseMode, MotionFault
 
 
@@ -83,3 +86,18 @@ def test_move_raises_outside_context(hw_state):
     state.limit_x = True
     with pytest.raises(MotionFault):
         mode._move("X", 5)
+
+
+def test_kv_round_trip_and_lazy_formatting():
+    rec = KV("thread.pass", n=3, label="Pass 2/8", mm=0.1234567, pts=[(0, -5), (1, 2)], ok=True)
+    line = f"12:00:00 DEBUG   modes: {rec}"
+    assert parse_kv(line) == ("thread.pass", {"n": "3", "label": "Pass_2/8", "mm": "0.123457",
+                                              "pts": "[[0,-5],[1,2]]", "ok": "True"})
+    assert parse_kv("plain message with no fields")[0] == "plain"
+
+    class Boom:
+        def __str__(self):
+            raise AssertionError("formatted although DEBUG is off")
+
+    logging.getLogger("kv.lazy").setLevel(logging.INFO)
+    logging.getLogger("kv.lazy").debug(KV("x", v=Boom()))

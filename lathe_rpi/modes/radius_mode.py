@@ -15,7 +15,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, List, Optional
 
-from .base_mode import BaseMode
+from .base_mode import BaseMode, KV, log
 import config as cfg
 
 if TYPE_CHECKING:
@@ -179,6 +179,9 @@ class RadiusMode(BaseMode):
 
         s.pass_radii_mm = radii
         s.pass_total = len(radii)
+        log.debug(KV("radius.plan", type="ext" if self._external else "int", R=s.arc_radius_mm,
+                     ins=s.insert_rad_mm, rp=rp, doc=doc, stock_above=stock_above_centre,
+                     centre=[s.arc_centre_z, s.arc_centre_x], radii=radii))
         return True
 
     # ── Arc execution ─────────────────────────────────────────────────────────
@@ -210,18 +213,34 @@ class RadiusMode(BaseMode):
 
                 # Angle step small enough that neither axis moves more than ~1 count.
                 n = max(1, math.ceil(span * rp * max(zc, xc)))
+                t0, dist, r_mid = time.monotonic(), 0.0, 0.0
                 for i in range(1, n + 1):
                     t = span * i / n
                     mz = int(round(s.arc_centre_z + rp * math.cos(t) * zc)) - st.mtr_pos_z
                     mx = int(round(s.arc_centre_x + x_dir * rp * math.sin(t) * xc)) - st.mtr_pos_x
                     self._move("Z", mz)
                     self._move("X", mx)
-                    time.sleep(math.hypot(mz / zc, mx / xc) / feed_mm * 60.0)
+                    d = math.hypot(mz / zc, mx / xc)
+                    dist += d
+                    if i == n // 2:
+                        r_mid = self._radius_now(zc, xc)
+                    time.sleep(d / feed_mm * 60.0)
+
+                dt = time.monotonic() - t0
+                log.debug(KV("radius.pass", n=pass_idx + 1, of=s.pass_total, rp=rp, steps=n,
+                             r_mid=r_mid, r_end=self._radius_now(zc, xc),
+                             end_mm=[(st.mtr_pos_z - s.arc_centre_z) / zc, (st.mtr_pos_x - s.arc_centre_x) / xc],
+                             mm=dist, s=dt, feed=dist / dt * 60.0 if dt else 0.0, feed_set=feed_mm))
 
             self._move_to("X", s.x_retract_cnt)
 
         self.step = 50 if self.fault else 40
         self._notify()
+
+    def _radius_now(self, zc: float, xc: float) -> float:
+        """Distance of the tool from the arc centre (mm) - should equal the pass radius."""
+        s, st = self.setup, self._state
+        return math.hypot((st.mtr_pos_z - s.arc_centre_z) / zc, (st.mtr_pos_x - s.arc_centre_x) / xc)
 
     # ── UI properties ─────────────────────────────────────────────────────────
 

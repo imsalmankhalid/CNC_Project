@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, List, Optional, Tuple
 
-from .base_mode import BaseMode, MotionFault
+from .base_mode import BaseMode, KV, MotionFault, log
 import config as cfg
 
 if TYPE_CHECKING:
@@ -88,9 +88,10 @@ TOOL_RPM_FACTOR = {"HSS": 1.0, "Carbide": 2.5}   # thrdToolVal
 SCRATCH_DEPTH_MM = 0.025      # Arduino scratch pass: 10 counts at 400 counts/mm
 Z_APPROACH_MM = 0.5           # take up backlash in the cutting direction
 MIN_THREAD_LENGTH_MM = 5.0    # Arduino requires Z start >= 5 mm from Z end
-C391_TOLERANCE_MM = 2.0
+DEPTH_RATIO = (0.5, 1.5)      # accepted (tip-to-full-depth) / nominal thread depth
 STEP_RATE_MARGIN = 0.8        # leave headroom for catching up to the spindle
 INDEX_TIMEOUT_S = 3.0
+INDEX_LOST_PERIODS = 2.2      # > one missed pulse: spindle stalled, stop Z
 
 
 @dataclass
@@ -106,6 +107,7 @@ class ThreadSetup:
     z_end:         int   = 0
     rpm_actual:    float = 0.0    # recommended spindle RPM
     nap:           int   = 0      # number of cutting passes
+    depth_nominal_mm: float = 0.0  # OD surface to sharp-V root
     infeed_total:  int   = 0      # X counts from tip to full depth (negative = inward)
     pass_num:      int   = 0      # index of the next pass in `schedule`
     auto_spring:   int   = cfg.THRD_AUTO_SPRING
@@ -178,16 +180,20 @@ class ThreadingMode(BaseMode):
             self.step = 11
         elif self.step == 11:
             s.tip_pos = st.mtr_pos_x
-            c391_dist_mm = (s.c391_offset - s.tip_pos) * x_mm
-            if abs(c391_dist_mm - cfg.THRD_C391) > C391_TOLERANCE_MM:
-                self.fault = (f"C391-to-tip {c391_dist_mm:.2f} mm, expected "
-                              f"{cfg.THRD_C391:.2f} +/- {C391_TOLERANCE_MM:g}")
+            self._calc_thread_params()
+            depth_mm = -s.infeed_total * x_mm
+            # Final X is anchored to the C391 touch; a bad touch-off would cut air or crash.
+            if not DEPTH_RATIO[0] <= depth_mm / s.depth_nominal_mm <= DEPTH_RATIO[1]:
+                self.fault = (f"Depth from tip {depth_mm:.3f} mm, expected ~{s.depth_nominal_mm:.3f}: "
+                              f"re-touch C391 and tip")
             else:
-                self._calc_thread_params()
                 self.step = 20
         elif self.step == 20:
-            s.x_retract = st.mtr_pos_x
-            self.step = 22
+            if st.mtr_pos_x <= s.tip_pos:
+                self.fault = "Retract must be outside the OD"
+            else:
+                s.x_retract = st.mtr_pos_x
+                self.step = 22
         elif self.step == 22:
             s.z_end = st.mtr_pos_z
             self.step = 24
@@ -248,9 +254,9 @@ class ThreadingMode(BaseMode):
 
         # Full depth: from the measured OD surface to the sharp-V root,
         # referenced to the C391 touch position.
-        depth_from_c391_mm = (cfg.THRD_C391 + s.od_meas_offset / 2.0 + od_nom / 2.0
-                              - pitch_dia / 2.0 + (math.sqrt(3.0) / 2.0 * pitch) / 2.0)
-        x_depth_pos = s.c391_offset - depth_from_c391_mm * xc
+        s.depth_nominal_mm = (s.od_meas_offset / 2.0 + od_nom / 2.0 - pitch_dia / 2.0
+                              + (math.sqrt(3.0) / 2.0 * pitch) / 2.0)
+        x_depth_pos = s.c391_offset - (cfg.THRD_C391 + s.depth_nominal_mm) * xc
         s.infeed_total = int(round(x_depth_pos - s.tip_pos))
         s.nap = int(72 * pitch / 25.4) + 4
 
@@ -270,6 +276,11 @@ class ThreadingMode(BaseMode):
         s.schedule = schedule
         s.pass_num = 0
         s.spring_count = 0
+        log.debug(KV("thread.plan", size=_name, pitch=pitch, od=od_nom, od_meas=s.od_meas_offset,
+                     pitch_dia=pitch_dia, depth_nom_mm=s.depth_nominal_mm, c391=s.c391_offset,
+                     tip=s.tip_pos, total=s.infeed_total, nap=s.nap, rpm_rec=s.rpm_actual,
+                     rpm_max=rpm_max, cpr=self.counts_per_spindle_rev(),
+                     sched=[[d, o] for _, d, o in schedule]))
 
     # ── Thread pass execution ─────────────────────────────────────────────────
 
@@ -306,6 +317,8 @@ class ThreadingMode(BaseMode):
             self._move_to("Z", z_from - z_sign * Z_APPROACH_MM * zc)
             self._move_to("Z", z_from)
             self._move_to("X", s.tip_pos + infeed)
+            log.debug(KV("thread.pass", n=s.pass_num + 1, of=len(s.schedule), label=label, rpm=rpm,
+                         x=st.mtr_pos_x, infeed=infeed, z_from=z_from, offset=offset, len=length))
             self._cut_synced(self.counts_per_spindle_rev(), z_sign, length)
             self._move_to("X", s.x_retract)
             self._move_to("Z", s.z_start)
@@ -331,10 +344,12 @@ class ThreadingMode(BaseMode):
     def _cut_synced(self, counts_per_rev: float, z_sign: int, length: int) -> None:
         """Electronic gearbox: Z position follows spindle revolutions since the start index."""
         st = self._state
+        t0 = time.monotonic()
         last_idx = self._wait_for_index()
+        start_lat_us = self._hw.micros() - last_idx
         period_us = 60_000_000.0 / st.spindle_rpm
-        revs = 0
-        moved = 0
+        p_lo = p_hi = period_us
+        revs = moved = max_lag = missed = 0
         while moved < length:
             self._check_safe("Z")
             idx = st.spindle_index_time_us
@@ -342,16 +357,27 @@ class ThreadingMode(BaseMode):
                 elapsed = idx - last_idx
                 n = max(1, round(elapsed / period_us))   # tolerate a missed pulse
                 period_us = elapsed / n
+                p_lo, p_hi = min(p_lo, period_us), max(p_hi, period_us)
+                missed += n - 1
                 revs += n
                 last_idx = idx
-            frac = min((self._hw.micros() - last_idx) / period_us, 1.0)
+            since = self._hw.micros() - last_idx
+            if since > INDEX_LOST_PERIODS * period_us:
+                raise MotionFault("spindle index lost")
+            # Dead-reckon through one missed pulse; the next pulse re-anchors the phase.
+            frac = min(since / period_us, 2.0)
             due = min(int((revs + frac) * counts_per_rev), length) - moved
+            max_lag = max(max_lag, due)
             if due > 0:
                 n = min(due, self.MOVE_CHUNK)
                 self._step("Z", z_sign * n)
                 moved += n
             else:
                 time.sleep(0.00005)
+        # max_lag = worst counts behind the spindle; grows when the HAL cannot keep up.
+        log.debug(KV("thread.sync", revs=revs, moved=moved, cpr=counts_per_rev, max_lag=max_lag,
+                     missed=missed, start_lat_us=start_lat_us, rpm_lo=60e6 / p_hi, rpm_hi=60e6 / p_lo,
+                     s=time.monotonic() - t0))
 
     # ── Properties for UI rendering ───────────────────────────────────────────
 

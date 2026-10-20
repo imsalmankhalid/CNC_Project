@@ -90,7 +90,7 @@ def test_schedule_is_degressive_with_flank_offset(hw_state):
     assert all(off == 0 for _, _, off in s.schedule[-s.auto_spring:])
 
 
-def test_passes_cut_absolute_depth_and_finish(hw_state, monkeypatch):
+def test_passes_cut_absolute_depth_and_finish(hw_state, monkeypatch, trace):
     hw, state = hw_state
     monkeypatch.setattr(cfg, "MAX_STEP_RATE_HZ", 1e9)
     tm = _ready(hw, state)
@@ -113,6 +113,15 @@ def test_passes_cut_absolute_depth_and_finish(hw_state, monkeypatch):
     assert [d - TIP for d in deepest] == [d for _, d, _ in s.schedule]
     assert s.pass_num == len(s.schedule) and s.spring_count == s.auto_spring
     assert (state.mtr_pos_x, state.mtr_pos_z) == (s.x_retract, s.z_start)
+
+    # The trace alone must reproduce the run: one pass + one sync record per schedule entry.
+    passes, syncs = trace("thread.pass"), trace("thread.sync")
+    assert len(passes) == len(syncs) == len(s.schedule)
+    for (label, infeed, offset), p, y in zip(s.schedule, passes, syncs):
+        assert (p["label"], int(p["infeed"]), int(p["offset"])) == (label.replace(" ", "_"), infeed, offset)
+        assert int(p["x"]) == TIP + infeed
+        assert int(y["moved"]) == int(p["len"]) and int(y["missed"]) == 0
+        assert int(y["max_lag"]) < 0.1 * float(y["cpr"]), "Z fell behind the spindle"
 
 
 def test_z_starts_on_index_and_tracks_spindle(hw_state, monkeypatch):
@@ -155,7 +164,7 @@ def test_z_starts_on_index_and_tracks_spindle(hw_state, monkeypatch):
         assert abs(abs(z - s.z_start) - revs * cpr) < 0.15 * cpr, "Z lost sync with spindle"
 
 
-def test_no_spindle_or_too_fast_faults(hw_state):
+def test_no_spindle_or_too_fast_faults(hw_state, trace):
     hw, state = hw_state
     tm = _ready(hw, state)
     state.spindle_rpm = 0
@@ -164,6 +173,77 @@ def test_no_spindle_or_too_fast_faults(hw_state):
     state.spindle_rpm = tm.max_rpm_for_step_rate() + 10
     tm._run_thread_pass()
     assert "RPM too high" in tm.fault and tm.setup.pass_num == 0
+    assert [f["reason"].split("_")[0] for f in trace("motion.fault")] == ["spindle", "RPM"]
+
+
+def test_missed_index_pulse_is_counted_and_sync_kept(hw_state, monkeypatch, trace):
+    hw, state = hw_state
+    monkeypatch.setattr(cfg, "MAX_STEP_RATE_HZ", 1e9)
+    tm = _ready(hw, state, length_mm=6.0)
+    tm.setup.pass_num = len(tm.setup.schedule) - 1
+    spindle = Spindle(hw, state, rpm=600)
+    real_run = spindle._run
+
+    def drop_third_pulse():
+        k = 0
+        while not spindle._stop.wait(spindle.period_s):
+            k += 1
+            if k != 3:
+                state.spindle_index_time_us = hw.micros()
+
+    spindle._run = drop_third_pulse
+    spindle._t = threading.Thread(target=spindle._run, daemon=True)
+    with spindle:
+        tm._run_thread_pass()
+    assert not tm.fault
+    (sync,) = trace("thread.sync")
+    assert int(sync["missed"]) == 1
+    assert int(sync["max_lag"]) < 0.15 * float(sync["cpr"])
+
+
+def test_spindle_stall_mid_cut_faults(hw_state, monkeypatch, trace):
+    hw, state = hw_state
+    monkeypatch.setattr(cfg, "MAX_STEP_RATE_HZ", 1e9)
+    tm = _ready(hw, state, length_mm=20.0)
+    tm.setup.pass_num = len(tm.setup.schedule) - 1
+    spindle = Spindle(hw, state, rpm=600)
+
+    def two_pulses_then_stop():
+        for _ in range(2):
+            if spindle._stop.wait(spindle.period_s):
+                return
+            state.spindle_index_time_us = hw.micros()
+
+    spindle._t = threading.Thread(target=two_pulses_then_stop, daemon=True)
+    with spindle:
+        tm._run_thread_pass()
+    assert tm.fault == "spindle index lost" and tm.step == 31
+    (fault,) = trace("motion.fault")
+    cpr = tm.counts_per_spindle_rev()
+    # At most two revolutions past the last pulse (one dead-reckoned) before stopping.
+    assert abs(int(fault["z"])) <= 3 * cpr
+
+
+def test_bad_touch_off_is_rejected(hw_state, trace):
+    hw, state = hw_state
+    tm = _ready(hw, state)
+    s = tm.setup
+    tm.step = 11
+    state.mtr_pos_x = TIP - int(2.0 * XC)    # tip 2 mm below where the C391 says
+    tm.confirm()
+    assert tm.step == 11 and "re-touch" in tm.fault
+    plan = trace("thread.plan")[-1]
+    assert float(plan["depth_nom_mm"]) == pytest.approx(s.depth_nominal_mm)
+    assert int(plan["total"]) > 0, "trace shows the outward infeed that was rejected"
+
+
+def test_retract_inside_od_is_rejected(hw_state):
+    hw, state = hw_state
+    tm = _ready(hw, state)
+    tm.step = 20
+    state.mtr_pos_x = TIP - 10
+    tm.confirm()
+    assert tm.step == 20 and "Retract" in tm.fault
 
 
 def test_confirm_runs_next_pass_from_step_31(hw_state, monkeypatch):

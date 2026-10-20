@@ -57,6 +57,8 @@ Interlocks elsewhere:
   `_discard_handwheel()`, which resyncs the encoder baseline so rotation is
   dropped, not replayed afterwards.
 - `HalfNutController.poll()` only acts in mode 0 with no `auto_motion`.
+  The half-nut feed itself sets `auto_motion` while it runs and stops on
+  the lever, E-stop, `limit_z`/`limit_z_plus` or the Z-stop target.
 - `SpindleMonitor` publishes `state.spindle_index_time_us` /
   `spindle_prev_index_us` (in `hw.micros()` time).
 
@@ -90,9 +92,17 @@ Interlocks elsewhere:
 - **Synchronised cut (`_cut_synced`):** wait for a new index pulse (fault
   after 3 s). Then the target Z is `(revolutions since start + phase) ×
   counts per rev`. The period is re-measured on every pulse, and a missed
-  pulse is counted as `round(elapsed / period)` revolutions. This replaces
-  the Arduino delay-correction loop (`thrdCutDelay ± 2·deltaDelay`), with
-  the same goal of keeping every pass in the same groove.
+  pulse is counted as `round(elapsed / period)` revolutions. The phase may
+  run up to 2.0 revolutions (dead-reckoning through one missed pulse); more
+  than 2.2 periods without a pulse raises "spindle index lost". This
+  replaces the Arduino delay-correction loop (`thrdCutDelay ± 2·deltaDelay`),
+  with the same goal of keeping every pass in the same groove.
+- **Touch-off guard (step 11):** the final X is anchored to the C391 touch,
+  so the tip-to-full-depth distance must be 0.5–1.5× the nominal thread
+  depth (`DEPTH_RATIO`). Outside that, the operator must re-touch. This
+  replaces the old ±2 mm C391 check, which allowed an outward infeed or
+  about 3× depth.
+- **Retract guard (step 20):** the retract must be outside the tip (OD).
 - **Wizard steps:** 0 size, 2 material, 4 tool, 6 measured OD (±0.01 mm),
   8 C391, 11 tip (checks C391-to-tip ≈ 13.86 ± 2 mm), 20 retract, 22 Z end,
   24 Z start (≥ 5 mm from the end), 30/31 run next pass, 40 done.
@@ -144,6 +154,42 @@ Interlocks elsewhere:
 | profile | `min()` clamp gave a full-depth first pass | Decide which direction is "outside" first, then choose min or max |
 | radius | Same insert sign for both arc types; negative radii; cove bulged outward | Check the sign for **both** arc types in tests |
 | radius screen | `* 2.0 / 800` hard-coded | Never hard-code counts |
+| half-nut | Feed delay divided by 60 instead of multiplying (Arduino `30_HalfNut.ino:42`), so it fed at full HAL speed regardless of the pot | Compare trace `feed` with `feed_set` |
+| half-nut | Handwheel could step Z mid-feed (overwritten at the end); no E-stop or `limit_z` check | Every automatic Z mover sets `auto_motion` |
+| threading | Phase capped at 1.0, so one missed index pulse froze Z for a whole revolution (`max_lag` ≈ 1 rev) | Dead-reckon through one pulse, fault after 2.2 |
+| threading | ±2 mm C391 tolerance allowed an outward or about 3× infeed | Check the derived quantity (depth ratio), not the raw input |
+
+## Debug trace (for hardware debugging)
+
+The trace is on when `cfg.DEBUG_HAL = True` or the environment variable
+`LATHE_DEBUG_HAL=1` is set. Output goes to the console and to
+`lathe_rpi/logs/lathe.log`. Each record is one line, `event key=value ...`,
+written as `log.debug(KV("event", k=v))` (`log_setup.KV`). Formatting only
+happens if the level is enabled. Spaces in values become `_`. Read records
+back with `log_setup.parse_kv(line) -> (event, {key: str})`.
+
+To extract the trace from a log:
+`Select-String -Path logs/lathe.log -Pattern "(machine|calib|profile|radius|thread|halfnut|motion)\."`.
+Per-step handwheel logs from `core.motion` and `hal.rpi5` are separate and
+much noisier.
+
+| Event | When | Key fields → what to look for |
+|---|---|---|
+| `machine.geometry` | logging start | `z_steps_mm x_steps_mm z_factor x_factor max_step_hz`: the scale used to convert every count below |
+| `calib.apply` | calibration applied or loaded | new steps/mm and factors; `persist=False` means loaded at start |
+| `motion.fault` (WARNING) | any automatic stop | `mode reason z x estop lim_z lim_x`: where and why it stopped |
+| `profile.plan` | points recorded / DOC changed | `stock retract floor doc fin passes pts=[[z,x],...]` |
+| `profile.pass` | end of each pass | `level` (or `profile` for the finish) `x_lo depth_mm mm s feed feed_set`. Depth must step by ≤ DOC. `feed` well below `feed_set` means the HAL or Python is too slow |
+| `radius.plan` | centre set / DOC changed | `type R ins rp doc stock_above centre radii=[...]` |
+| `radius.pass` | end of each pass | `rp steps r_mid r_end end_mm=[z,x] feed feed_set`. `r_mid`/`r_end` ≠ `rp` means a path or scale bug |
+| `thread.plan` | tip set | `size pitch od pitch_dia depth_nom_mm c391 tip total nap rpm_rec rpm_max cpr sched=[[infeed,offset],...]` |
+| `thread.pass` | before each cut | `n of label rpm x infeed z_from offset len` |
+| `thread.sync` | after each cut | `revs moved cpr max_lag missed start_lat_us rpm_lo rpm_hi s`. `max_lag` > ~0.1 × `cpr` means Z can't keep up (step rate). `missed` > 0 means index pulses are being lost. A wide `rpm_lo..rpm_hi` means the spindle speed is unstable |
+| `halfnut.feed` | end of each feed | `feed_set step delay_us target moved s stop=lever/estop/limit/target/abort feed` |
+
+Tests assert on these records through the `trace` fixture
+(`tests/conftest.py`: `trace("thread.sync") -> [dict]`). If you add an
+event, add an assertion so the trace can't silently drift from the code.
 
 ## How to verify a change
 

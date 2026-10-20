@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 from core.state_manager import get_state
+from log_setup import KV
 
 if TYPE_CHECKING:
     from hal.hardware_interface import HardwareInterface
@@ -82,7 +83,9 @@ class BaseMode(abc.ABC):
             yield
         except MotionFault as exc:
             self.fault = str(exc)
-            log.warning("%s stopped: %s", type(self).__name__, exc)
+            st = self._state
+            log.warning(KV("motion.fault", mode=type(self).__name__, reason=exc, z=st.mtr_pos_z,
+                           x=st.mtr_pos_x, estop=st.estop, lim_z=st.limit_z, lim_x=st.limit_x))
         finally:
             self._state.auto_motion = False
 

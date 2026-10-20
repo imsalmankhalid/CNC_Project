@@ -31,6 +31,36 @@ _FMT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 _DATEFMT = "%H:%M:%S"
 
 
+def _fmt(v) -> str:
+    if isinstance(v, float):
+        return f"{v:.6g}"
+    if isinstance(v, (list, tuple)):
+        return "[" + ",".join(_fmt(x) for x in v) + "]"
+    return str(v).replace(" ", "_")
+
+
+class KV:
+    """Trace record ``event k=v k=v``, formatted only if the log level emits it.
+
+    Use: ``log.debug(KV("thread.pass", n=3, infeed=-110))``.  One record per
+    plan / pass / fault keeps logs small enough to hand to an agent.
+    """
+
+    __slots__ = ("event", "fields")
+
+    def __init__(self, event: str, **fields) -> None:
+        self.event, self.fields = event, fields
+
+    def __str__(self) -> str:
+        return " ".join([self.event] + [f"{k}={_fmt(v)}" for k, v in self.fields.items()])
+
+
+def parse_kv(line: str) -> tuple[str, dict]:
+    """Inverse of KV for a log line or message: (event, {key: str_value})."""
+    event, *pairs = line.rsplit(": ", 1)[-1].split() or [""]
+    return event, dict(p.split("=", 1) for p in pairs if "=" in p)
+
+
 def debug_forced() -> bool:
     """Return True when debug logging should be forced on."""
     if os.environ.get("LATHE_DEBUG_HAL", "").strip() in ("1", "true", "True"):
@@ -98,4 +128,8 @@ def setup_logging(force: bool = False) -> str | None:
         getattr(cfg, "LOG_TO_CONSOLE", True),
         log_path or "off",
     )
+    # Every log starts with the scale in use, so traces in counts can be read in mm.
+    logging.getLogger("log_setup").info(KV(
+        "machine.geometry", z_steps_mm=cfg.Z_STEPS_PER_MM, x_steps_mm=cfg.X_STEPS_PER_MM,
+        z_factor=cfg.Z_CAL_FACTOR, x_factor=cfg.X_CAL_FACTOR, max_step_hz=cfg.MAX_STEP_RATE_HZ))
     return log_path
