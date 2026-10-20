@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
 )
 from ui.theme import CLR_ACCENT, CLR_TEXT_DIM
 from core.state_manager import get_state
+import config as cfg
 
 if TYPE_CHECKING:
     from modes.radius_mode import RadiusMode
@@ -32,6 +33,7 @@ class RadiusScreen(QWidget):
         20: "Set depth of cut, press OK",
         30: "Arc running...",
         40: "Arc complete!",
+        50: "Arc STOPPED - check machine, then EXIT",
     }
 
     def __init__(self, mode: "RadiusMode", parent=None):
@@ -123,11 +125,15 @@ class RadiusScreen(QWidget):
         elif step == 13:
             rad_val = s.arc_radius_mm if st.unit_mm else s.arc_radius_mm / 25.4
             self._value_display.setText(f"R = {rad_val:.2f} {u}")
+            self._sub_info.setText(self._mode.fault)
+        elif step == 16:
+            self._value_display.setText("")
+            self._sub_info.setText("")
         elif step == 20:
-            doc = s.cut_depth_cnt * 2.0 / 800  # approx mm
+            doc = s.cut_depth_cnt * cfg.X_PITCH / cfg.X_MTR_CNT_PER_REV
             self._value_display.setText(f"DOC = {doc:.3f} mm")
             self._sub_info.setText(
-                f"Total passes: {s.pass_total}"
+                f"Total passes: {s.pass_total}   tool path R = {self._mode.path_radius_mm():.3f} mm"
             )
         elif step == 30:
             self._value_display.setText(
@@ -135,11 +141,13 @@ class RadiusScreen(QWidget):
             )
         elif step == 40:
             self._value_display.setText("✓  DONE")
+        elif step == 50:
+            self._value_display.setText(f"✕  {self._mode.fault}")
 
         nav_steps = {0, 2, 13, 20}
         self._btn_dec.setVisible(step in nav_steps)
         self._btn_inc.setVisible(step in nav_steps)
-        self._btn_ok.setVisible(step not in {30, 40})
+        self._btn_ok.setVisible(step not in {30, 40, 50})
 
     def _refresh_dro(self) -> None:
         st = get_state()
