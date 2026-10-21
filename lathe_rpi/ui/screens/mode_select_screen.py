@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import (
     QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
 
-from ui.theme import CLR_ACCENT, CLR_TEXT_DIM
+from ui.theme import CLR_ACCENT
 
 
 class ModeSelectScreen(QWidget):

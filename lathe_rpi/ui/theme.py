@@ -69,14 +69,14 @@ QLabel#dro_value_alarm {{
 }}
 
 QLabel#dro_axis_label {{
-    color: {CLR_TEXT_DIM};
+    color: {CLR_TEXT};
     font-size: 20px;
     font-weight: bold;
     padding-right: 6px;
 }}
 
 QLabel#dro_unit_label {{
-    color: {CLR_TEXT_DIM};
+    color: {CLR_TEXT};
     font-size: 16px;
     padding-left: 4px;
 }}
@@ -107,7 +107,7 @@ QLabel#feed_value {{
 }}
 
 QLabel#panel_label {{
-    color: {CLR_TEXT_DIM};
+    color: {CLR_TEXT};
     font-size: 13px;
 }}
 
@@ -178,7 +178,7 @@ QLabel#zstop_set {{
 }}
 
 QLabel#zstop_notset {{
-    color: {CLR_TEXT_DIM};
+    color: {CLR_TEXT};
     font-size: 14px;
     border: 1px solid {CLR_BORDER};
     border-radius: 4px;

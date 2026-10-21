@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
 
 from ui.theme import (
     CLR_ACCENT, CLR_AMBER, CLR_GREEN, CLR_RED,
-    CLR_TEXT_DIM, STYLESHEET,
+    STYLESHEET,
 )
 from core.state_manager import get_state
 
