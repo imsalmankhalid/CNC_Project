@@ -45,6 +45,7 @@ class MachineState:
 
     # ── Half-nut lever (True while engaged; for the UI) ──────────────────
     halfnut_engaged: bool = False
+    halfnut_feeding: bool = False  # True while a half-nut feed owns the Z motor
     halfnut_dir: int = 1          # +1 = feed Z+, -1 = feed Z- (UI selector)
 
     # ── Handwheel jog ratios per axis (motor steps per nominal step; set from the GUI) ──

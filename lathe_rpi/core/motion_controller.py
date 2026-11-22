@@ -75,6 +75,12 @@ class MotionController:
         self._z_enc_buf: float = 0.0
         self._z_last_dir: int = 0   # last direction the motor moved (anti-dither)
         self._calib = CalibRecorder(hw, self._state)
+        # Smooth (hardware-timed) Z jog state
+        self._zs_target: float = 0.0   # motor steps the handwheel asks for
+        self._zs_cmd: int = 0          # motor steps queued so far
+        self._zs_rate: float = 0.0     # current step rate (steps/s)
+        self._zs_dir: int = 0          # direction of the running pulse train
+        self._zs_sched_end: float = 0.0   # when queued pulses finish
         self._z_rate: float = 0.0   # current paced jog step rate (steps/s)
         self._z_last_t: float = 0.0   # when the last paced step was issued
 
@@ -173,7 +179,81 @@ class MotionController:
 
     # ── Z-axis handwheel ─────────────────────────────────────────────────────
 
+    def _z_smooth_enabled(self) -> bool:
+        return bool(getattr(cfg, "JOG_Z_SMOOTH", False)) and bool(
+            getattr(self._hw, "supports_z_pulse_train", False))
+
+    def _process_z_smooth(self) -> None:
+        """
+        Velocity-following Z jog using hardware-timed pulse trains.
+        The step rate tracks how much the motor owes the handwheel
+        (rate = owed / JOG_Z_FOLLOW_S, acceleration-limited), so steps are
+        spread evenly instead of fired as one burst per encoder count.
+        """
+        hw, st = self._hw, self._state
+        now = time.perf_counter()
+        enc = hw.get_z_encoder()
+        d_enc = enc - self._z_enc_old
+        self._z_enc_old = enc
+
+        if st.halfnut_feeding:            # the half-nut feed owns the motor
+            self._zs_target = float(self._zs_cmd)
+            self._zs_rate, self._zs_dir = 0.0, 0
+            return
+        if st.limit_z:
+            if self._zs_dir and hw.z_train_busy():
+                hw.z_train_abort()
+            self._zs_target = float(self._zs_cmd)
+            self._zs_rate, self._zs_dir = 0.0, 0
+            self._zs_sched_end = now
+            return
+
+        steps_per_count = self._jog_ratio("z") / cfg.Z_COUNT_ADJ_INV
+        self._zs_target += d_enc * steps_per_count
+        owed = self._zs_target - self._zs_cmd
+        cap = cfg.JOG_Z_MAX_BACKLOG_STEPS
+        if abs(owed) > cap:               # turning faster than the motor can go
+            self._zs_target = self._zs_cmd + (cap if owed > 0 else -cap)
+            owed = self._zs_target - self._zs_cmd
+
+        busy = hw.z_train_busy()
+        if not busy and now >= self._zs_sched_end:
+            if abs(owed) < 1:
+                self._zs_rate, self._zs_dir = 0.0, 0
+                return
+        if self._zs_sched_end - now > cfg.JOG_Z_LOOKAHEAD_S:
+            return                        # enough pulses already queued
+
+        direction = 1 if owed >= 1 else -1 if owed <= -1 else 0
+        if direction == 0:
+            return
+        if self._zs_dir and direction != self._zs_dir:
+            if busy:
+                return                    # reverse only once the train is idle
+            self._zs_rate = 0.0
+        if direction > 0 and st.limit_z_plus or direction < 0 and st.limit_z_minus:
+            self._zs_target = float(self._zs_cmd)
+            return
+
+        seg = cfg.JOG_Z_SEGMENT_S
+        want = min(abs(owed) / cfg.JOG_Z_FOLLOW_S, cfg.JOG_Z_SMOOTH_MAX_SPS)
+        step_up = cfg.JOG_Z_SMOOTH_ACCEL * seg
+        rate = min(want, self._zs_rate + step_up) if want > self._zs_rate else want
+        rate = max(rate, cfg.JOG_Z_SMOOTH_MIN_SPS)
+        count = min(int(abs(owed)), max(1, round(rate * seg)))
+        period_us = max(2 * int(cfg.STEP_PULSE_US), round(1e6 / rate))
+        if hw.z_train_room() <= 0 or not hw.z_train_queue(count, period_us,
+                                                         direction > 0):
+            return
+        self._zs_sched_end = max(self._zs_sched_end, now) + count * period_us * 1e-6
+        self._zs_cmd += direction * count
+        st.mtr_pos_z += direction * count
+        self._zs_rate, self._zs_dir = rate, direction
+
     def _process_z_handwheel(self) -> None:
+        if self._z_smooth_enabled():
+            self._process_z_smooth()
+            return
         enc_new = self._hw.get_z_encoder()
         if enc_new == self._z_enc_old:
             return

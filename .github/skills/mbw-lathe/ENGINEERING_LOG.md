@@ -20,10 +20,10 @@ Pushing to GitHub needs credentials that this machine did not have.
 | Z handwheel travel | `Z_HANDWHEEL = 0.600 in` | target |
 | X handwheel travel | `X_HANDWHEEL = 0.100 in` | target |
 | Encoder counts/rev | `X = 125`, `Z = 200` | **measured** from `CALIB seg` (124–125 / 199–200) |
-| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 106.0` | X **verified** 11-22 15:24 (real/DRO 1.05 at 193 → 183.3; expect ~99 %). Z 106 is **unverified/in doubt** – see Z problem below |
-| Resulting jog | X 3.72 steps/count (466/rev), Z 8.08 steps/count (1615/rev) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
+| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 690.0` | X from 11-22 15:24 data (expect ~99 %). Z from 15:35 3× run (686) + earlier 668–758; **verify** |
+| Resulting jog | X 3.72 steps/count (466/rev), Z 52.6 steps/count (10,516/rev) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
 | Jog sliders | X 1.0–15.0, Z 1.0–4.0, default 1.0 | persisted in `user_settings.json` |
-| Z jog pacing | ON: start 800 / max 3000 sps / accel 20000; `JOG_MIN_BACKLOG_COUNTS = 25` | trying to stop Z losing steps in 8-step bursts |
+| Z jog | **smooth** hardware-timed follower (`JOG_Z_SMOOTH`, max 12000 sps, accel 60000, follow 30 ms, 10 ms segments, 25 ms lookahead, backlog 600 steps) | Pi 5 only; mock/pigpio use the paced software path |
 | Z reversal deadband | `0.0` | code kept |
 | Half-nut | active-low + inverted (engaged = switch open), Z+/Z- selector in UI | hardware-timed pulses on Pi 5 |
 | Debug | `DEBUG_HAL=True`, `DEBUG_STEP_LOG=False`, `CALIB_TRACE=True` | `DEBUG_HAL` adds timing jitter; turn off for normal use |
@@ -34,7 +34,9 @@ Z motor **lost most of those steps** (3902 steps moved only 0.230 in = 668
 steps/mm, but 319 steps at a slow rate moved 0.12 in = ~106 steps/mm). Never
 derive steps/mm from a run where steps may have been dropped; keep jog step
 density low (now ~8 steps/count).
-**Z problem (11-22 15:24):** at 8 steps/count Z moved only 0.083–0.093 in/rev (DRO 0.600). Real Z travel/rev was ~0.09–0.12 in for 319, 1601 AND 3902 steps/rev, i.e. nearly independent of commanded steps; user confirmed **only the motors move the axes** (no mechanical handwheel link). So the Z motor loses most steps in fast bursts (≈84 % lost vs 106 steps/mm; 1–2 step bursts worked). Z steps/mm is NOT yet known reliably.
+**CORRECTION (11-22 15:40):** Z is NOT losing steps. Data at 1×/3× all give ≈690 steps/mm (the 15:13 '105' run was an outlier). Z just needs ~53 steps/count; the vibration at 4× came from firing each count's steps as a burst (start/stop ~35×/s). Fixed with the smooth follower.
+**lgpio finding:** queued `tx_pulse` entries shorter than ~10 ms cause ~20 ms pauses between entries (measured). Use ≥10 ms segments (jog and half-nut).
+**Superseded – Z problem (11-22 15:24):** at 8 steps/count Z moved only 0.083–0.093 in/rev (DRO 0.600). Real Z travel/rev was ~0.09–0.12 in for 319, 1601 AND 3902 steps/rev, i.e. nearly independent of commanded steps; user confirmed **only the motors move the axes** (no mechanical handwheel link). So the Z motor loses most steps in fast bursts (≈84 % lost vs 106 steps/mm; 1–2 step bursts worked). Z steps/mm is NOT yet known reliably.
 **Next:** re-test Z with pacing on; if real/DRO still ≠ 1, run `test/calibration_tool.py --axis z` (motor-only, slow steps) and check ClearPath MSP velocity/accel limits and step-input settings.
 **Awaiting:** machine verification of the new calibration (1 rev should read
 0.600 Z / 0.100 X on both the dial and the DRO). Z +/- differ ~12 % (backlash or
@@ -106,6 +108,18 @@ Conclusions so far (derived, **not yet verified with the calibration tool**):
 ---
 
 ## Change history (newest first)
+
+### 2026-11-22 15:45 – Z calibration corrected + smooth Z jog + lgpio hole fix
+- Data: jog Z 3×, 1 rev Z−: DRO −1.7995, real 0.274 in; trace 200 counts / 4774 steps
+  (24 steps/count = no software loss) → 686 steps/mm. With earlier runs → `Z_STEPS_PER_MM_CAL = 690`.
+  4× made Z vibrate (32-step bursts per count).
+- `core/motion_controller.py`: `_process_z_smooth` – rate follows owed steps
+  (owed / `JOG_Z_FOLLOW_S`), accel-limited, reverses only when the train is idle,
+  backlog cap, yields to half-nut (`state.halfnut_feeding`), aborts on limit.
+- Found lgpio pauses ~20 ms between short (<10 ms) queue entries → jog and half-nut
+  segments now 10 ms, lookahead 25 ms. Spare-pin check: jog 40/150 counts/s → 2122/8086
+  sps, no holes; half-nut 50 IPM (now 14.6k sps) p99 106 µs, no holes.
+- Expected now: Z 1 rev at 1× = 0.600 in (≈2.2× faster than the old 3×). **Verify.**
 
 ### 2026-11-22 15:30 – X fixed, Z pacing re-enabled
 - Data (dial vs DRO, CALIB seg confirmed 125 enc/rev X, 200 Z, steps = enc × 3.89 X / 8.04 Z):

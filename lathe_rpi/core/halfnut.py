@@ -34,8 +34,10 @@ class HalfNutController:
     """Manages electronic feed triggered by the half-nut lever."""
 
     # Hardware pulse-train feed: how far ahead to queue, and segment length (s)
-    _LOOKAHEAD_S = 0.008
-    _SEGMENT_S = 0.002
+    # lgpio pauses ~20 ms between queued entries shorter than ~10 ms (measured),
+    # which made the motor buzz, so segments are 10 ms.
+    _LOOKAHEAD_S = 0.025
+    _SEGMENT_S = 0.010
 
     def __init__(self, hw: "HardwareInterface") -> None:
         self._hw = hw
@@ -91,6 +93,7 @@ class HalfNutController:
         Runs until lever released, stop position reached, or limit triggered.
         """
         state = self._state
+        state.halfnut_feeding = True
         feed_mm = state.feed_rate_mm      # mm/min – snapshot at engage time
 
         # --- Snapshot positions for encoder reset after feed ---
@@ -121,6 +124,7 @@ class HalfNutController:
         with state.atomic():
             state.mtr_pos_z = temp_mtr_z + direction * actual_moved
 
+        state.halfnut_feeding = False
         self._running = False
 
     # ── Step generators ───────────────────────────────────────────────────────
@@ -144,6 +148,11 @@ class HalfNutController:
         sched_end = time.perf_counter()   # when queued pulses finish
         last_period_s = 1.0
         aborted = False
+
+        # Let any handwheel-jog pulses still in the queue finish first.
+        deadline = time.perf_counter() + 0.05
+        while hw.z_train_busy() and time.perf_counter() < deadline:
+            time.sleep(0.001)
 
         def sent_estimate(now: float) -> int:
             ahead = max(0.0, sched_end - now)

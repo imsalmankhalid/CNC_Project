@@ -16,7 +16,7 @@ Z_MTR_CNT_PER_REV = 800      # Z motor counts / revolution  (set in ClearPath MS
 Z_MAX_TRAVEL_MM   = 1000     # maximum travel range (mm)
 # Measured motor steps per mm of REAL carriage travel (from test/calibration_tool.py).
 # None = derive from the screw pitch / pulley ratio above.
-Z_STEPS_PER_MM_CAL = 106.0   # measured 11-22 15:13 (dial vs logged steps; +-8%); see ENGINEERING_LOG
+Z_STEPS_PER_MM_CAL = 690.0   # measured 11-22 15:35 (3x jog: 4774 steps -> 0.274 in = 686) + earlier runs 668-758; 15:13 run (105) was an outlier
 
 # ── X-Axis mechanics ────────────────────────────────────────────────────────
 X_MTR_PULLEY      = 24
@@ -69,6 +69,17 @@ JOG_Z_MAX_RATE_SPS   = 3000     # max jog step rate (steps/s); 0 = unpaced
 JOG_Z_START_RATE_SPS = 800      # step rate when starting from rest
 JOG_Z_ACCEL_SPS2     = 20000    # acceleration (steps/s per second)
 JOG_PACE_RESTART_S   = 0.03     # idle longer than this -> ramp restarts from slow
+# Smooth Z jog (Pi 5 only, hardware-timed pulses).  Instead of firing each
+# encoder count's ~50 steps as a burst (start/stop ~35x per second = vibration),
+# the step RATE follows the handwheel smoothly with an acceleration limit.
+JOG_Z_SMOOTH          = True
+JOG_Z_SMOOTH_MAX_SPS  = 12000    # max Z jog step rate (steps/s)
+JOG_Z_SMOOTH_ACCEL    = 60000    # acceleration limit (steps/s per second)
+JOG_Z_SMOOTH_MIN_SPS  = 400      # slowest step rate used when creeping
+JOG_Z_FOLLOW_S        = 0.03     # how quickly the motor catches up (lag, s)
+JOG_Z_LOOKAHEAD_S     = 0.025    # pulses queued ahead of time (s)
+JOG_Z_SEGMENT_S       = 0.010    # queued segment length (s); <10 ms makes lgpio pause ~20 ms between segments
+JOG_Z_MAX_BACKLOG_STEPS = 600    # max steps owed; excess dropped (stops within ~50 ms)
 # Where operator settings (the jog slider values) are saved between runs.
 # Relative paths are relative to the project dir.
 USER_SETTINGS_FILE = "user_settings.json"
