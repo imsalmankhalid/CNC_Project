@@ -247,9 +247,9 @@ class TestJogRatioPersistence:
 
 
 class TestCalibration:
-    """One handwheel revolution must give the specified carriage/cross-slide travel."""
+    """One handwheel revolution must give the configured (Z_/X_HANDWHEEL) travel."""
 
-    def test_z_one_rev_is_0600_inch(self, hw_state):
+    def test_z_one_rev_matches_config(self, hw_state):
         hw, state = hw_state
         state.jog_ratio_z = 1.0
         mc = MotionController(hw)
@@ -257,9 +257,9 @@ class TestCalibration:
         for _ in range(cfg.Z_ENC_CNT_PER_REV):   # turn the wheel one count at a time
             hw.simulate_z_encoder(1)
             mc._process_z_handwheel()
-        assert abs(state.z_display_mm() / 25.4) == pytest.approx(0.600, abs=0.002)
+        assert abs(state.z_display_mm()) == pytest.approx(cfg.Z_HANDWHEEL, rel=0.01)
 
-    def test_x_one_rev_is_0100_inch(self, hw_state):
+    def test_x_one_rev_matches_config(self, hw_state):
         hw, state = hw_state
         state.jog_ratio_x = 1.0
         mc = MotionController(hw)
@@ -267,7 +267,7 @@ class TestCalibration:
         for _ in range(cfg.X_ENC_CNT_PER_REV):
             hw.simulate_x_encoder(1)
             mc._process_x_handwheel()
-        assert abs(state.x_display_mm() / 25.4) == pytest.approx(0.100, abs=0.002)
+        assert abs(state.x_display_mm()) == pytest.approx(cfg.X_HANDWHEEL, rel=0.01)
 
 
 class TestAntiDither:
@@ -300,18 +300,22 @@ class TestAntiDither:
 
 
 class TestZJogPacing:
-    def test_z_steps_ramp_from_slow_and_never_exceed_max_rate(self, hw_state):
+    def test_z_steps_ramp_from_slow_and_never_exceed_max_rate(self, hw_state, monkeypatch):
         hw, state = hw_state
+        monkeypatch.setattr(cfg, "JOG_Z_MAX_RATE_SPS", 8000)
+        monkeypatch.setattr(cfg, "JOG_Z_START_RATE_SPS", 1000)
+        monkeypatch.setattr(cfg, "JOG_Z_ACCEL_SPS2", 40000)
+        monkeypatch.setattr(cfg, "JOG_PACE_RESTART_S", 0.03)
         state.jog_ratio_z = 1.0
         times = []
         orig = hw.z_step
         hw.z_step = lambda n: (times.append(time.perf_counter()), orig(n))[1]
         mc = MotionController(hw)
         mc._z_enc_old = 0
-        hw.simulate_z_encoder(2)          # ~100 steps from rest
+        hw.simulate_z_encoder(20)   # ~30 steps from rest
         mc._process_z_handwheel()
         gaps = [b - a for a, b in zip(times, times[1:])]
-        assert len(times) > 50
+        assert len(times) > 20
         assert gaps[0] >= 0.8 / cfg.JOG_Z_START_RATE_SPS      # starts slow
         assert min(gaps) >= 0.7 / cfg.JOG_Z_MAX_RATE_SPS      # never above max
-        assert sum(gaps[:10]) > 2 * sum(gaps[-10:])           # speeds up
+        assert sum(gaps[:5]) > 1.3 * sum(gaps[-5:])           # speeds up

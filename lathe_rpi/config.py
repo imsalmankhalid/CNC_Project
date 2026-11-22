@@ -10,23 +10,23 @@ All distances in mm, angles in degrees, speeds in mm/min or RPM.
 Z_MTR_PULLEY      = 28       # teeth on Z motor pulley
 Z_SCR_PULLEY      = 28       # teeth on Z screw pulley
 Z_SCR_PITCH       = 5.0      # Z lead-screw pitch (mm)
-Z_HANDWHEEL       = 0.600 * 25.4   # Z carriage travel (mm) per handwheel rev = 0.600 in
-Z_ENC_CNT_PER_REV = 200      # Z encoder counts per handwheel rev (from DRO 0.9622 in at 125: ~200.5)
+Z_HANDWHEEL       = 20.0     # Z linear motion (mm) per handwheel revolution
+Z_ENC_CNT_PER_REV = 2000     # Z encoder counts / revolution  (4× if quadrature)
 Z_MTR_CNT_PER_REV = 800      # Z motor counts / revolution  (set in ClearPath MSP)
 Z_MAX_TRAVEL_MM   = 1000     # maximum travel range (mm)
 # Measured motor steps per mm of REAL carriage travel (from test/calibration_tool.py).
 # None = derive from the screw pitch / pulley ratio above.
-Z_STEPS_PER_MM_CAL = 660.7   # TEMPORARY from hand measurements (dial: 0.233 in real per 0.962 in DRO); redo with test/calibration_tool.py
+Z_STEPS_PER_MM_CAL = None
 
 # ── X-Axis mechanics ────────────────────────────────────────────────────────
 X_MTR_PULLEY      = 24
 X_SCR_PULLEY      = 24
 X_SCR_PITCH       = 2.0
-X_HANDWHEEL       = 0.100 * 25.4   # X travel (mm) per handwheel rev = 0.100 in
-X_ENC_CNT_PER_REV = 125      # X encoder counts per handwheel rev (measured: ~125 counts/turn)
+X_HANDWHEEL       = 2.0
+X_ENC_CNT_PER_REV = 2000
 X_MTR_CNT_PER_REV = 800
 # Measured motor steps per mm of REAL cross-slide travel (None = derive from above).
-X_STEPS_PER_MM_CAL = 190.1   # TEMPORARY from hand measurements (dial: 0.2095 in real per 0.0996 in DRO); redo with test/calibration_tool.py
+X_STEPS_PER_MM_CAL = None
 
 # ── Spindle limits ──────────────────────────────────────────────────────────
 SPNDL_RPM_MAX     = 2060.0
@@ -53,19 +53,19 @@ JOG_Z_RATIO_DEFAULT = 1.0    # Z value at first start-up (1.0 = calibrated 0.600
 JOG_MAX_BACKLOG_STEPS = 40
 # ...but never less than this many ENCODER counts, so an axis that needs many
 # motor steps per encoder count (Z: ~50) is not truncated below one full count.
-JOG_MIN_BACKLOG_COUNTS = 3.0
+JOG_MIN_BACKLOG_COUNTS = 0.0
 # Anti-dither: after moving one way, a REVERSAL must reach this many encoder
 # counts before the motor follows.  Stops the motor buzzing back and forth when
 # the handwheel is only touched / the encoder flickers by +-1 count.
 # (Z needs it most: ~50 motor steps per count.  0 disables.)
-JOG_Z_REVERSAL_DEADBAND_COUNTS = 2.0
+JOG_Z_REVERSAL_DEADBAND_COUNTS = 0.0
 JOG_X_REVERSAL_DEADBAND_COUNTS = 0.0
 # Jog step pacing (Z).  With the calibrated Z (~50 motor steps per encoder
 # count) an unpaced jog fires each count as a 25 kHz burst from standstill, which
 # makes the ClearPath buzz instead of move.  Steps are instead issued with a
 # ramp: start slow, accelerate up to the max rate, and restart slow after a pause.
 # Lower MAX/ACCEL if Z still buzzes; raise them for faster jogging.  0 = unpaced.
-JOG_Z_MAX_RATE_SPS   = 8000     # max jog step rate (steps/s)
+JOG_Z_MAX_RATE_SPS   = 0        # 0 = unpaced (original behaviour)
 JOG_Z_START_RATE_SPS = 1000     # step rate when starting from rest
 JOG_Z_ACCEL_SPS2     = 40000    # acceleration (steps/s per second)
 JOG_PACE_RESTART_S   = 0.03     # idle longer than this -> ramp restarts from slow
