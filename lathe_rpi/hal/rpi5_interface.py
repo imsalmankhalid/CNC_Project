@@ -45,15 +45,12 @@ class Rpi5Interface(HardwareInterface):
     physical lathe hardware.
     """
 
-    # Step pulse timing – matches the validated gearbox test (50 µs half-period
-    # is comfortably above the ClearPath SDSK minimum and reliable under the
-    # software-timed loop on the Pi 5).
-    _STEP_PULSE_S = 50e-6
-    _STEP_GAP_S   = 50e-6
+    # Step pulse timing comes from config (STEP_PULSE_US / STEP_GAP_US) and is
+    # busy-waited: time.sleep() costs ~110 µs per call, which capped the step
+    # rate near 1 kHz.
     # ClearPath needs a moment after Enable before it will accept motion, and a
     # brief settle after a DIR change before the first STEP edge.
     _ENABLE_SETTLE_S = 0.5
-    _DIR_SETTLE_S    = 50e-6
 
     def __init__(self) -> None:
         if not _GPIOZERO_AVAILABLE:
@@ -69,6 +66,10 @@ class Rpi5Interface(HardwareInterface):
         except Exception as exc:  # pragma: no cover - depends on kernel/chip
             log.warning("Could not bind LGPIOFactory(chip=0): %s", exc)
 
+        self._pulse_s = cfg.STEP_PULSE_US * 1e-6
+        self._gap_s = cfg.STEP_GAP_US * 1e-6
+        self._dir_settle_s = cfg.DIR_SETTLE_US * 1e-6
+        self._last_dir: dict = {}   # step pin -> last direction driven
         self._debug = _debug_enabled()
         if self._debug:
             # Ensure logging goes to the console/file even when this HAL is used
@@ -112,8 +113,11 @@ class Rpi5Interface(HardwareInterface):
         # Periodic encoder heartbeat: log the live value even when it is not
         # changing, so a stuck/unwired encoder is visible instead of silent.
         self._enc_hb_interval_s = 1.0
+        self._enc_chg_interval_s = 0.05   # min gap between change logs
         self._z_enc_hb_next = 0.0
+        self._z_enc_chg_next = 0.0
         self._x_enc_hb_next = 0.0
+        self._x_enc_chg_next = 0.0
 
     # ── Life-cycle ──────────────────────────────────────────────────────────
 
@@ -137,8 +141,10 @@ class Rpi5Interface(HardwareInterface):
         for num, pin in ((1, cfg.GPIO_BTN_1), (2, cfg.GPIO_BTN_2), (3, cfg.GPIO_BTN_3)):
             self._btns[num] = Button(pin, pull_up=True)
 
-        # Half-nut switch (active-HIGH, pull-down)
-        self._halfnut_btn = Button(cfg.GPIO_HALFNUT, pull_up=False)
+        # Half-nut switch: to GND (pull-up, active LOW) or to 3.3V (pull-down)
+        self._halfnut_btn = Button(
+            cfg.GPIO_HALFNUT, pull_up=bool(cfg.HALFNUT_ACTIVE_LOW)
+        )
 
         # Limit switches (normally-closed, active-HIGH when triggered, internal pull-up)
         # NC wiring: switch closed (not triggered) → pin LOW → is_pressed=True
@@ -233,12 +239,14 @@ class Rpi5Interface(HardwareInterface):
     def get_z_encoder(self) -> int:
         steps = self._z_dec.steps if self._z_dec else 0
         if self._debug:
-            if steps != self._z_enc_log:
+            now = time.monotonic()
+            if steps != self._z_enc_log and now >= self._z_enc_chg_next:
+                # Rate-limited so jogging does not log on every step.
+                self._z_enc_chg_next = now + self._enc_chg_interval_s
                 delta = 0 if self._z_enc_log is None else steps - self._z_enc_log
                 self._z_enc_log = steps
                 log.debug("Z encoder = %d (%+d)", steps, delta)
-            else:
-                now = time.monotonic()
+            elif steps == self._z_enc_log:
                 if now >= self._z_enc_hb_next:
                     self._z_enc_hb_next = now + self._enc_hb_interval_s
                     log.debug("Z encoder = %d (idle)", steps)
@@ -251,12 +259,14 @@ class Rpi5Interface(HardwareInterface):
     def get_x_encoder(self) -> int:
         steps = self._x_dec.steps if self._x_dec else 0
         if self._debug:
-            if steps != self._x_enc_log:
+            now = time.monotonic()
+            if steps != self._x_enc_log and now >= self._x_enc_chg_next:
+                # Rate-limited so jogging does not log on every step.
+                self._x_enc_chg_next = now + self._enc_chg_interval_s
                 delta = 0 if self._x_enc_log is None else steps - self._x_enc_log
                 self._x_enc_log = steps
                 log.debug("X encoder = %d (%+d)", steps, delta)
-            else:
-                now = time.monotonic()
+            elif steps == self._x_enc_log:
                 if now >= self._x_enc_hb_next:
                     self._x_enc_hb_next = now + self._enc_hb_interval_s
                     log.debug("X encoder = %d (idle)", steps)
@@ -278,25 +288,70 @@ class Rpi5Interface(HardwareInterface):
         if counts == 0 or not step_pin or not dir_pin:
             return
 
-        # Set direction, then let the drive latch it before the first STEP edge.
-        if counts > 0:
-            dir_pin.on()
-        else:
-            dir_pin.off()
-        time.sleep(self._DIR_SETTLE_S)
+        self._set_dir(step_pin, dir_pin, counts > 0)
 
         n = abs(counts)
-        # Software-timed step pulses (matches the validated gearbox test).
+        pulse, gap = self._pulse_s, self._gap_s
+        wait = self._busy_wait
         for _ in range(n):
             step_pin.on()
-            time.sleep(self._STEP_PULSE_S)
+            wait(pulse)
             step_pin.off()
-            time.sleep(self._STEP_GAP_S)
+            wait(gap)
 
-        if self._debug:
+        if self._debug and cfg.DEBUG_STEP_LOG:
             axis = "Z" if step_pin is self._z_step_pin else "X"
             log.debug("%s step %+d (dir=%s)", axis, counts,
                       "FWD" if counts > 0 else "REV")
+
+    def _set_dir(self, step_pin, dir_pin, forward: bool) -> None:
+        """Set direction only when it changes, then let the drive latch it
+        before the first STEP edge."""
+        if self._last_dir.get(step_pin) is not forward:
+            if forward:
+                dir_pin.on()
+            else:
+                dir_pin.off()
+            self._last_dir[step_pin] = forward
+            self._busy_wait(self._dir_settle_s)
+
+    # ── Hardware-timed Z pulse train (lgpio software-timed PWM queue) ────────
+    # lgpio clocks these pulses in its own C thread, so the step rate stays
+    # even when the Python/GIL side (UI refresh, logging) stalls for ms.
+
+    supports_z_pulse_train = True
+
+    def _lgpio(self):
+        import lgpio
+        return lgpio, Device.pin_factory._handle
+
+    def z_train_queue(self, count: int, period_us: int, forward: bool = True) -> bool:
+        if count <= 0 or not self._z_step_pin or not self._z_dir_pin:
+            return False
+        lg, h = self._lgpio()
+        if lg.tx_room(h, cfg.GPIO_Z_STEP, lg.TX_PWM) <= 0:
+            return False
+        self._set_dir(self._z_step_pin, self._z_dir_pin, forward)
+        on_us = max(1, min(int(cfg.STEP_PULSE_US), period_us // 2))
+        return lg.tx_pulse(h, cfg.GPIO_Z_STEP, on_us, period_us - on_us, 0, count) >= 0
+
+    def z_train_room(self) -> int:
+        lg, h = self._lgpio()
+        return max(0, lg.tx_room(h, cfg.GPIO_Z_STEP, lg.TX_PWM))
+
+    def z_train_busy(self) -> bool:
+        lg, h = self._lgpio()
+        return lg.tx_busy(h, cfg.GPIO_Z_STEP, lg.TX_PWM) == 1
+
+    def z_train_abort(self) -> None:
+        lg, h = self._lgpio()
+        lg.tx_pulse(h, cfg.GPIO_Z_STEP, 0, 0, 0, 0)
+
+    @staticmethod
+    def _busy_wait(seconds: float) -> None:
+        end = time.perf_counter() + seconds
+        while time.perf_counter() < end:
+            pass
 
     def enable_z_motor(self, enabled: bool) -> None:
         if self._z_enable_pin:
@@ -357,8 +412,8 @@ class Rpi5Interface(HardwareInterface):
 
     def read_halfnut(self) -> bool:
         if self._halfnut_btn:
-            # Since active HIGH & pull_up=False, is_pressed is True when physical pin is HIGH
-            return self._halfnut_btn.is_pressed
+            # is_pressed already means "contact closed" for either wiring
+            return bool(self._halfnut_btn.is_pressed) != bool(cfg.HALFNUT_INVERT)
         return False
 
     def read_limit_switch(self, axis: str, direction: str) -> bool:

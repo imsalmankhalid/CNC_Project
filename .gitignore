@@ -25,3 +25,7 @@ logs/
 # OS / editor cruft
 .DS_Store
 *.swp
+
+# Operator settings saved at runtime
+lathe_rpi/user_settings.json
+user_settings.json

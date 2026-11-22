@@ -13,6 +13,8 @@ import threading
 from dataclasses import dataclass, field
 from typing import List
 
+import config as cfg
+
 
 @dataclass
 class MachineState:
@@ -40,6 +42,14 @@ class MachineState:
     # ── Feed rate ─────────────────────────────────────────────────────────
     feed_rate_mm: float = 12.7  # mm/min (set by potentiometer)
     feed_rate_ipm: float = 0.5  # IPM (display value)
+
+    # ── Half-nut lever (True while engaged; for the UI) ──────────────────
+    halfnut_engaged: bool = False
+    halfnut_dir: int = 1          # +1 = feed Z+, -1 = feed Z- (UI selector)
+
+    # ── Handwheel jog ratios per axis (motor steps per nominal step; set from the GUI) ──
+    jog_ratio_x: float = cfg.JOG_X_RATIO_DEFAULT
+    jog_ratio_z: float = cfg.JOG_Z_RATIO_DEFAULT
 
     # ── Mode ──────────────────────────────────────────────────────────────
     # 0=standard DRO  1=thread  2=(reserved)  3=profile  4=radius  999=menu

@@ -55,6 +55,29 @@ class HardwareInterface(abc.ABC):
     def x_step(self, counts: int) -> None:
         """Command the X servo to move *counts* motor steps."""
 
+    # ── Optional hardware-timed Z pulse trains (half-nut feed) ───────────────
+    # Implementations that can clock STEP pulses without the Python thread
+    # (immune to GIL / scheduler stalls) set supports_z_pulse_train = True.
+
+    supports_z_pulse_train: bool = False
+
+    def z_train_queue(self, count: int, period_us: int, forward: bool = True) -> bool:
+        """Queue *count* steps (+Z if *forward*), one every *period_us*.
+        False if the queue is full."""
+        raise NotImplementedError
+
+    def z_train_room(self) -> int:
+        """Free segment slots in the pulse-train queue."""
+        raise NotImplementedError
+
+    def z_train_busy(self) -> bool:
+        """True while queued pulses are still being sent."""
+        raise NotImplementedError
+
+    def z_train_abort(self) -> None:
+        """Stop sending and discard any queued pulses immediately."""
+        raise NotImplementedError
+
     @abc.abstractmethod
     def enable_z_motor(self, enabled: bool) -> None:
         """Assert / de-assert the Z servo ENABLE line."""

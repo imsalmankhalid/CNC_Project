@@ -10,18 +10,23 @@ All distances in mm, angles in degrees, speeds in mm/min or RPM.
 Z_MTR_PULLEY      = 28       # teeth on Z motor pulley
 Z_SCR_PULLEY      = 28       # teeth on Z screw pulley
 Z_SCR_PITCH       = 5.0      # Z lead-screw pitch (mm)
-Z_HANDWHEEL       = 20.0     # Z linear motion (mm) per handwheel revolution
-Z_ENC_CNT_PER_REV = 2000     # Z encoder counts / revolution  (4× if quadrature)
+Z_HANDWHEEL       = 0.600 * 25.4   # Z carriage travel (mm) per handwheel rev = 0.600 in
+Z_ENC_CNT_PER_REV = 200      # Z encoder counts per handwheel rev (from DRO 0.9622 in at 125: ~200.5)
 Z_MTR_CNT_PER_REV = 800      # Z motor counts / revolution  (set in ClearPath MSP)
 Z_MAX_TRAVEL_MM   = 1000     # maximum travel range (mm)
+# Measured motor steps per mm of REAL carriage travel (from test/calibration_tool.py).
+# None = derive from the screw pitch / pulley ratio above.
+Z_STEPS_PER_MM_CAL = 660.7   # TEMPORARY from hand measurements (dial: 0.233 in real per 0.962 in DRO); redo with test/calibration_tool.py
 
 # ── X-Axis mechanics ────────────────────────────────────────────────────────
 X_MTR_PULLEY      = 24
 X_SCR_PULLEY      = 24
 X_SCR_PITCH       = 2.0
-X_HANDWHEEL       = 2.0
-X_ENC_CNT_PER_REV = 2000
+X_HANDWHEEL       = 0.100 * 25.4   # X travel (mm) per handwheel rev = 0.100 in
+X_ENC_CNT_PER_REV = 125      # X encoder counts per handwheel rev (measured: ~125 counts/turn)
 X_MTR_CNT_PER_REV = 800
+# Measured motor steps per mm of REAL cross-slide travel (None = derive from above).
+X_STEPS_PER_MM_CAL = 190.1   # TEMPORARY from hand measurements (dial: 0.2095 in real per 0.0996 in DRO); redo with test/calibration_tool.py
 
 # ── Spindle limits ──────────────────────────────────────────────────────────
 SPNDL_RPM_MAX     = 2060.0
@@ -30,6 +35,53 @@ SPNDL_RPM_MIN     = 240.0
 # ── Feed-rate limits ────────────────────────────────────────────────────────
 FEED_RATE_MIN_MM  = 12.7     # 0.5 IPM
 FEED_RATE_MAX_MM  = 1270.0   # 50 IPM
+
+# ── Handwheel jog speed (electronic gear ratio) ──────────────────────────────
+# Motor travel per handwheel turn is multiplied by the axis ratio, so higher =
+# faster/longer carriage motion for the same handwheel rotation.  The operator
+# adjusts X and Z live with the two JOG sliders on the main screen.
+# Z needs ~4x more motor steps per encoder count than X, so its safe maximum is
+# much lower: raise JOG_Z_RATIO_MAX only if the Z motor stays smooth.
+JOG_RATIO_MIN       = 1.0    # slider minimum (1.0 = original 1:1 following)
+JOG_RATIO_STEP      = 0.5    # slider resolution
+JOG_X_RATIO_MAX     = 15.0   # X slider maximum
+JOG_X_RATIO_DEFAULT = 1.0    # X value at first start-up (1.0 = calibrated 0.100 in per handwheel rev)
+JOG_Z_RATIO_MAX     = 4.0    # Z slider maximum
+JOG_Z_RATIO_DEFAULT = 1.0    # Z value at first start-up (1.0 = calibrated 0.600 in per handwheel rev)
+# Max motor steps allowed to queue behind the handwheel.  Lower = the motor
+# stops sooner after you stop turning (but may lag a very fast spin).
+JOG_MAX_BACKLOG_STEPS = 40
+# ...but never less than this many ENCODER counts, so an axis that needs many
+# motor steps per encoder count (Z: ~50) is not truncated below one full count.
+JOG_MIN_BACKLOG_COUNTS = 3.0
+# Anti-dither: after moving one way, a REVERSAL must reach this many encoder
+# counts before the motor follows.  Stops the motor buzzing back and forth when
+# the handwheel is only touched / the encoder flickers by +-1 count.
+# (Z needs it most: ~50 motor steps per count.  0 disables.)
+JOG_Z_REVERSAL_DEADBAND_COUNTS = 2.0
+JOG_X_REVERSAL_DEADBAND_COUNTS = 0.0
+# Jog step pacing (Z).  With the calibrated Z (~50 motor steps per encoder
+# count) an unpaced jog fires each count as a 25 kHz burst from standstill, which
+# makes the ClearPath buzz instead of move.  Steps are instead issued with a
+# ramp: start slow, accelerate up to the max rate, and restart slow after a pause.
+# Lower MAX/ACCEL if Z still buzzes; raise them for faster jogging.  0 = unpaced.
+JOG_Z_MAX_RATE_SPS   = 8000     # max jog step rate (steps/s)
+JOG_Z_START_RATE_SPS = 1000     # step rate when starting from rest
+JOG_Z_ACCEL_SPS2     = 40000    # acceleration (steps/s per second)
+JOG_PACE_RESTART_S   = 0.03     # idle longer than this -> ramp restarts from slow
+# Where operator settings (the jog slider values) are saved between runs.
+# Relative paths are relative to the project dir.
+USER_SETTINGS_FILE = "user_settings.json"
+
+# ── Half-nut feed smoothing ─────────────────────────────────────────────────
+# The ClearPath cannot jump instantly to full speed (it buzzes / stalls), so
+# the feed ramps from HALFNUT_START_FEED_MM up to the pot's feed rate.
+# Lower the accel if the motor still buzzes or stalls; raise it for a snappier start.
+HALFNUT_START_FEED_MM = 60.0     # mm/min the feed starts at
+HALFNUT_ACCEL_MM_MIN_PER_S = 600.0   # mm/min gained per second
+# Steps are sent one at a time (even spacing).  Only if the required rate
+# exceeds this (steps/s) are they grouped into batches.
+HALFNUT_MAX_STEP_RATE = 8000
 
 # ── Threading parameters ────────────────────────────────────────────────────
 THRD_C391         = 13.860   # C391 tool offset (mm)
@@ -41,12 +93,16 @@ MTR_MIN_DELAY_US  = 600      # ClearPath minimum inter-step delay (µs)
 
 # ── Derived Z constants (do not edit) ───────────────────────────────────────
 Z_PITCH           = Z_SCR_PITCH * (Z_MTR_PULLEY / Z_SCR_PULLEY)
+if Z_STEPS_PER_MM_CAL:   # effective mm of travel per motor rev, from the measurement
+    Z_PITCH       = Z_MTR_CNT_PER_REV / Z_STEPS_PER_MM_CAL
 Z_COUNT_ADJUST    = (Z_HANDWHEEL / Z_ENC_CNT_PER_REV) / (Z_PITCH / Z_MTR_CNT_PER_REV)
 Z_COUNT_ADJ_INV   = 1.0 / Z_COUNT_ADJUST   # enc counts per motor count
 Z_MAX_MTR_CNT     = int(Z_MAX_TRAVEL_MM / (Z_PITCH / Z_MTR_CNT_PER_REV))
 
 # ── Derived X constants (do not edit) ───────────────────────────────────────
 X_PITCH           = X_SCR_PITCH * (X_MTR_PULLEY / X_SCR_PULLEY)
+if X_STEPS_PER_MM_CAL:
+    X_PITCH       = X_MTR_CNT_PER_REV / X_STEPS_PER_MM_CAL
 X_COUNT_ADJUST    = (X_HANDWHEEL / X_ENC_CNT_PER_REV) / (X_PITCH / X_MTR_CNT_PER_REV)
 X_COUNT_ADJ_INV   = 1.0 / X_COUNT_ADJUST
 
@@ -63,10 +119,10 @@ Z_MAX_VEL         = Z_MAX_HW_VEL * Z_HANDWHEEL * 60.0   # mm/min
 
 # ── GPIO pin assignments (BCM numbering) ────────────────────────────────────
 # Encoders (must be on interrupt-capable pins)
-GPIO_Z_ENC_A  = 5
-GPIO_Z_ENC_B  = 6
-GPIO_X_ENC_A  = 13
-GPIO_X_ENC_B  = 19
+GPIO_X_ENC_A  = 5
+GPIO_X_ENC_B  = 6
+GPIO_Z_ENC_A  = 13
+GPIO_Z_ENC_B  = 19
 
 # Spindle index pulse
 GPIO_SPINDLE  = 12
@@ -88,8 +144,19 @@ GPIO_BTN_1    = 26
 GPIO_BTN_2    = 20
 GPIO_BTN_3    = 21
 
-# Half-nut lever switch (active HIGH when engaged)
+# Half-nut lever switch.
+#   HALFNUT_ACTIVE_LOW = True  : switch wired GPIO4 -> GND (internal pull-up);
+#                                engaged = contact closed = pin LOW.  An
+#                                unwired / broken wire reads "released" (safe).
+#   HALFNUT_ACTIVE_LOW = False : switch wired 3.3V -> GPIO4 (internal
+#                                pull-down); engaged = pin HIGH.
 GPIO_HALFNUT  = 4
+HALFNUT_ACTIVE_LOW = True
+# Flip the sense of the lever.  True = the switch is OPEN when the half-nut is
+# engaged (closed to GND when released), i.e. engaged reads as the opposite of
+# the levels above.  Note a broken wire then reads "engaged", so a feed can only
+# start after the lever has first been seen released.
+HALFNUT_INVERT = True
 
 # Limit switches (active LOW = triggered, NO switch wired to GND, pull-up).
 #
@@ -122,7 +189,7 @@ LIMIT_NORMALLY_CLOSED = True
 LIMIT_SOUND      = True
 # WAV file played on a limit hit (relative to the project dir, or absolute).
 # Regenerate with: python assets/sounds/generate_alarm.py
-LIMIT_SOUND_FILE = "assets/sounds/limit_alarm.wav"
+LIMIT_SOUND_FILE = "assets/sounds/995.wav"
 # While a limit stays hit, replay the alarm this often (seconds); 0 = play once.
 LIMIT_SOUND_REPEAT_S = 2.0
 
@@ -132,11 +199,23 @@ ADC_BACKEND     = "ads1015"   # "mcp3208" | "ads1015" | "ads1115" | "mock"
 ADC_POT_CHANNEL = 0           # channel on the ADC chip
 POT_REF_VOLTAGE = 3.3         # pot reference voltage (5.0 if wired to 5V rail)
 
+# ── Step pulse timing (Pi 5 HAL) ─────────────────────────────────────────────
+# Busy-wait step pulse high/low times in microseconds.  Shorter = higher max
+# step rate (max ≈ 1e6 / (HIGH + LOW + overhead) steps/s).  Raise these if the
+# ClearPath drive ever misses steps; the sleep()-based timing used previously
+# cost ~110 µs per edge and capped jogging at ~1 kHz.
+STEP_PULSE_US   = 20
+STEP_GAP_US     = 20
+DIR_SETTLE_US   = 50         # wait after a direction change before stepping
+
 # ── Debug / diagnostics ─────────────────────────────────────────────────────
 # When True the Pi 5 HAL emits debug logs (encoder/pot/step/button activity)
 # so hardware wiring can be verified against the display.  Can also be enabled
 # at runtime with the environment variable  LATHE_DEBUG_HAL=1
 DEBUG_HAL       = True
+# Per-step log lines (every STEP pulse / motor count).  Very slow at jog speeds,
+# so leave False unless you are debugging individual steps.
+DEBUG_STEP_LOG  = False
 
 # ── Logging ─────────────────────────────────────────────────────────────────
 # Diagnostic logs can be sent to the terminal (console) and/or a rotating log

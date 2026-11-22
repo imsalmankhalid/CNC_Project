@@ -130,7 +130,10 @@ class RpiInterface(HardwareInterface):
 
         # Half-nut switch (active-HIGH)
         self._pi.set_mode(cfg.GPIO_HALFNUT, pigpio.INPUT)
-        self._pi.set_pull_up_down(cfg.GPIO_HALFNUT, pigpio.PUD_DOWN)
+        self._pi.set_pull_up_down(
+            cfg.GPIO_HALFNUT,
+            pigpio.PUD_UP if cfg.HALFNUT_ACTIVE_LOW else pigpio.PUD_DOWN,
+        )
 
         # Limit switches (active-LOW, NO contact)
         for pin in (cfg.GPIO_LIM_Z_PLUS, cfg.GPIO_LIM_Z_MINUS,
@@ -257,7 +260,9 @@ class RpiInterface(HardwareInterface):
 
     def read_halfnut(self) -> bool:
         if self._pi:
-            return self._pi.read(cfg.GPIO_HALFNUT) == 1
+            level = self._pi.read(cfg.GPIO_HALFNUT)
+            engaged = level == (0 if cfg.HALFNUT_ACTIVE_LOW else 1)
+            return engaged != bool(cfg.HALFNUT_INVERT)
         return False
 
     _LIMIT_PINS = {
