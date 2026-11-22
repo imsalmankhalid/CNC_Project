@@ -1,8 +1,8 @@
 """
 Electronic Half-Nut Feed
 ========================
-Drives the Z axis at a constant mm/min feed rate (set by the potentiometer)
-when the half-nut lever switch is engaged, and stops automatically when the
+Drives the Z axis (+ or -, chosen on the UI) at a constant mm/min feed rate
+(set by the potentiometer) when the half-nut lever switch is engaged, and stops automatically when the
 optional Z-stop position is reached.
 
 Ported from:  30_HalfNut.ino  (zMotorFeed)
@@ -11,13 +11,14 @@ Key differences from Arduino version
 --------------------------------------
 * A dedicated thread is launched instead of a blocking while-loop, so the UI
   and spindle monitoring remain responsive during a feed pass.
-* The STEP delay is achieved with time.sleep (rather than delayMicroseconds)
-  which is accurate enough at the feed-rate speeds involved (ms-range delays).
+* Step timing is scheduled against time.perf_counter() (sleep + short spin)
+  instead of delayMicroseconds.
 * After the feed, encoder write-back still resets virtual position tracking.
 """
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 from typing import TYPE_CHECKING
@@ -32,8 +33,9 @@ if TYPE_CHECKING:
 class HalfNutController:
     """Manages electronic feed triggered by the half-nut lever."""
 
-    # Estimated Python overhead per iteration (µs) – tuned empirically
-    _CODE_OVERHEAD_US = 50
+    # Hardware pulse-train feed: how far ahead to queue, and segment length (s)
+    _LOOKAHEAD_S = 0.008
+    _SEGMENT_S = 0.002
 
     def __init__(self, hw: "HardwareInterface") -> None:
         self._hw = hw
@@ -41,6 +43,7 @@ class HalfNutController:
         self._running = False
         self._feed_thread: threading.Thread | None = None
         self._prev_lever: bool = False
+        self._armed: bool = False   # lever must be seen released once first
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -50,10 +53,15 @@ class HalfNutController:
         Detects lever engagement edge and starts/stops the feed thread.
         """
         current = self._hw.read_halfnut()
+        self._state.halfnut_engaged = current
 
         if not current:
             self._prev_lever = False
+            self._armed = True
             return
+
+        if not self._armed:
+            return  # engaged at start-up: wait for a release before arming
 
         # Rising edge: lever just engaged
         if current and not self._prev_lever:
@@ -84,75 +92,164 @@ class HalfNutController:
         """
         state = self._state
         feed_mm = state.feed_rate_mm      # mm/min – snapshot at engage time
-        z_pitch = cfg.Z_PITCH
-        mtr_cnt = cfg.Z_MTR_CNT_PER_REV
-
-        # --- Step size (same formula as Arduino) ---
-        step_float = cfg.MTR_MIN_DELAY_US * feed_mm * mtr_cnt / (60.0 * 1_000_000.0 * z_pitch)
-        step_size = max(1, round(step_float + 0.5))
-
-        # --- Delay per step batch (seconds) ---
-        delay_s = (
-            1.0
-            / ((feed_mm / z_pitch) * (mtr_cnt / step_size))
-            / 60.0
-            - self._CODE_OVERHEAD_US / 1_000_000.0
-        )
-        delay_s = max(0.0, delay_s)
 
         # --- Snapshot positions for encoder reset after feed ---
         temp_mtr_z = state.mtr_pos_z
         temp_enc_z = self._hw.get_z_encoder()
         temp_enc_x = self._hw.get_x_encoder()
 
-        # --- How far to move ---
+        # --- Direction (snapshot at engage time) and how far to move ---
+        direction = -1 if state.halfnut_dir < 0 else 1
         mem_stop = state.mem_stop_z[state.active_mem_z]
-        if mem_stop < 999_999 and mem_stop > temp_mtr_z:
-            move_dist = abs(temp_mtr_z - mem_stop)
+        ahead = (mem_stop - temp_mtr_z) * direction   # counts to the stop, if ahead
+        if mem_stop < 999_999 and ahead > 0:
+            move_dist = ahead
         else:
             move_dist = cfg.Z_MAX_MTR_CNT
 
-        # --- Pre-step remainder (so we land exactly on stop count) ---
-        pre_step = 0
-        if step_size > 1 and mem_stop < 999_999 and mem_stop > temp_mtr_z:
-            pre_step = round(
-                ((abs(temp_mtr_z - mem_stop) / step_size)
-                 - int(abs(temp_mtr_z - mem_stop) / step_size))
-                * step_size
-            )
-
-        actual_moved = 0
-
-        while self._running:
-            # --- Stop if lever released ---
-            if not self._hw.read_halfnut():
-                break
-
-            # --- Stop if limit triggered ---
-            if state.limit_z_plus:
-                break
-
-            # Wait the calculated delay
-            if delay_s > 0:
-                time.sleep(delay_s)
-
-            # Issue step(s)
-            if pre_step > 0:
-                self._hw.z_step(pre_step)
-                actual_moved += pre_step
-                pre_step = 0
-            else:
-                self._hw.z_step(step_size)
-                actual_moved += step_size
-
-            # Check stop condition
-            if actual_moved >= move_dist:
-                break
+        if getattr(self._hw, "supports_z_pulse_train", False):
+            actual_moved = self._run_pulse_train(
+                feed_mm, temp_mtr_z, move_dist, direction)
+        else:
+            actual_moved = self._run_software(
+                feed_mm, temp_mtr_z, move_dist, direction,
+                mem_stop if ahead > 0 else 999_999)
 
         # --- Encoder reset (same as Arduino post-feed housekeeping) ---
         self._hw.set_z_encoder(temp_enc_z)
         self._hw.set_x_encoder(temp_enc_x)
         with state.atomic():
-            state.mtr_pos_z = temp_mtr_z + actual_moved
+            state.mtr_pos_z = temp_mtr_z + direction * actual_moved
 
         self._running = False
+
+    # ── Step generators ───────────────────────────────────────────────────────
+
+    def _run_pulse_train(self, feed_mm: float, base_z: int, move_dist: int,
+                         direction: int = 1) -> int:
+        """
+        Hardware-timed feed: short segments of evenly spaced STEP pulses are
+        queued a few ms ahead and clocked by the HAL, so the step rate is not
+        disturbed by Python/GIL stalls (which made the motor buzz at high feed).
+        Returns the number of steps actually sent.
+        """
+        hw, state = self._hw, self._state
+        z_pitch, mtr_cnt = cfg.Z_PITCH, cfg.Z_MTR_CNT_PER_REV
+        forward = direction > 0
+        start_mm = min(feed_mm, cfg.HALFNUT_START_FEED_MM)
+        accel = max(cfg.HALFNUT_ACCEL_MM_MIN_PER_S, 1e-6)
+
+        queued = 0          # steps handed to the HAL
+        ramp_t = 0.0        # ramp time covered by queued segments (s)
+        sched_end = time.perf_counter()   # when queued pulses finish
+        last_period_s = 1.0
+        aborted = False
+
+        def sent_estimate(now: float) -> int:
+            ahead = max(0.0, sched_end - now)
+            return max(0, queued - math.ceil(ahead / last_period_s))
+
+        while self._running:
+            if not hw.read_halfnut():
+                break
+            if (state.limit_z_plus if forward else state.limit_z_minus):
+                hw.z_train_abort()
+                aborted = True
+                break
+
+            now = time.perf_counter()
+            while (queued < move_dist and sched_end - now < self._LOOKAHEAD_S
+                   and hw.z_train_room() > 0):
+                v = min(feed_mm, start_mm + accel * ramp_t)
+                period_us = max(1, round(60e6 * z_pitch / (v * mtr_cnt)))
+                count = max(1, round(self._SEGMENT_S * 1e6 / period_us))
+                count = min(count, move_dist - queued)
+                if not hw.z_train_queue(count, period_us, forward):
+                    break
+                seg_s = count * period_us * 1e-6
+                sched_end = max(sched_end, now) + seg_s
+                last_period_s = period_us * 1e-6
+                ramp_t += seg_s
+                queued += count
+
+            state.mtr_pos_z = base_z + direction * sent_estimate(now)
+
+            if queued >= move_dist and not hw.z_train_busy():
+                break
+            time.sleep(0.001)
+
+        if aborted:
+            return sent_estimate(time.perf_counter())
+
+        # Let already-queued pulses finish (a few ms) so the count is exact.
+        deadline = time.perf_counter() + 1.0
+        while hw.z_train_busy() and time.perf_counter() < deadline:
+            time.sleep(0.001)
+        if hw.z_train_busy():
+            hw.z_train_abort()
+            return sent_estimate(time.perf_counter())
+        return queued
+
+    def _run_software(self, feed_mm: float, base_z: int, move_dist: int,
+                      direction: int, mem_stop: int) -> int:
+        """Python-timed feed for HALs without hardware pulse trains."""
+        state = self._state
+        z_pitch, mtr_cnt = cfg.Z_PITCH, cfg.Z_MTR_CNT_PER_REV
+
+        # 1 step at a time for even spacing (smooth, quiet); batching only if
+        # the required rate would exceed HALFNUT_MAX_STEP_RATE.
+        target_sps = feed_mm / z_pitch * mtr_cnt / 60.0
+        step_size = max(1, math.ceil(target_sps / cfg.HALFNUT_MAX_STEP_RATE))
+        start_mm = min(feed_mm, cfg.HALFNUT_START_FEED_MM)
+        accel = max(cfg.HALFNUT_ACCEL_MM_MIN_PER_S, 1e-6)
+        t_start = time.perf_counter()
+
+        def period_for(v_mm: float) -> float:
+            return 60.0 * z_pitch * step_size / (v_mm * mtr_cnt)
+
+        # Pre-step remainder (so we land exactly on the stop count)
+        pre_step = 0
+        if step_size > 1 and mem_stop < 999_999 and (mem_stop - base_z) * direction > 0:
+            pre_step = round(
+                ((abs(base_z - mem_stop) / step_size)
+                 - int(abs(base_z - mem_stop) / step_size))
+                * step_size
+            )
+
+        actual_moved = 0
+        next_t = t_start + period_for(start_mm)
+
+        while self._running:
+            if not self._hw.read_halfnut():
+                break
+            if (state.limit_z_plus if direction > 0 else state.limit_z_minus):
+                break
+
+            # Wait for the next scheduled step time (sleep, then spin the tail)
+            now = time.perf_counter()
+            if next_t - now > 0.002:
+                time.sleep(next_t - now - 0.001)
+            while time.perf_counter() < next_t:
+                pass
+            # Ramp the speed up to the target (steady rate once reached)
+            v_now = min(feed_mm, start_mm + accel * (time.perf_counter() - t_start))
+            period_s = period_for(v_now)
+            next_t += period_s
+            if time.perf_counter() - next_t > 10 * period_s:
+                next_t = time.perf_counter()  # fell far behind: resync, don't burst
+
+            if pre_step > 0:
+                self._hw.z_step(direction * pre_step)
+                actual_moved += pre_step
+                pre_step = 0
+            else:
+                self._hw.z_step(direction * step_size)
+                actual_moved += step_size
+
+            # Keep the DRO moving during the feed
+            state.mtr_pos_z = base_z + direction * actual_moved
+
+            if actual_moved >= move_dist:
+                break
+
+        return actual_moved
