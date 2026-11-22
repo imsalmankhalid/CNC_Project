@@ -68,7 +68,7 @@ class ThreadScreen(QWidget):
         )
         self._step_indicator = QLabel("Step 1 / 9")
         self._step_indicator.setStyleSheet(
-            f"color: {CLR_TEXT_DIM}; font-size: 14px;"
+            f"color: {CLR_TEXT_DIM}; font-size: 17px;"
         )
         header.addWidget(title)
         header.addStretch()
@@ -105,7 +105,7 @@ class ThreadScreen(QWidget):
         self._sub_info = QLabel("")
         self._sub_info.setAlignment(Qt.AlignCenter)
         self._sub_info.setStyleSheet(
-            f"color: {CLR_TEXT_DIM}; font-size: 15px;"
+            f"color: {CLR_TEXT_DIM}; font-size: 18px;"
         )
         root.addWidget(self._sub_info)
 

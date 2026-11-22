@@ -195,6 +195,7 @@ class MainWindow(QMainWindow):
         self._std_timer.stop()
         self._motion.stop()
         self._feed_calc.stop()
+        self._main_screen.save_settings()
         try:
             self._hw.shutdown()
         except Exception:

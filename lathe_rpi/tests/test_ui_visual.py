@@ -512,28 +512,54 @@ class TestNavigation:
 class TestLimitSwitches:
 
     def test_limit_indicators_start_ok(self, window, qtbot):
-        """All limit indicators start as '◉' (OK / not triggered)."""
+        """All limit tiles start green (OK) and show only their label."""
         qtbot.wait(120)
-        for lbl in (window._main_screen._lim_zp, window._main_screen._lim_zm,
-                    window._main_screen._lim_xp, window._main_screen._lim_xm):
-            assert "◉" in lbl.text(), f"Expected ◉ in '{lbl.text()}'"
+        ms = window._main_screen
+        for lbl, name in ((ms._lim_zp, "Z+"), (ms._lim_zm, "Z-"),
+                          (ms._lim_xp, "X+"), (ms._lim_xm, "X-")):
+            assert lbl.objectName() == "limit_ok"
+            assert lbl.text() == name
 
     def test_z_plus_limit_triggered_changes_indicator(self, window, qtbot, hw):
-        """Triggering Z+ limit switch changes its indicator to ⬛."""
+        """Triggering Z+ limit switch turns its tile red."""
         qtbot.wait(120)
         hw.trigger_limit("Z", "+", True)
         qtbot.wait(120)
-        assert "⬛" in window._main_screen._lim_zp.text(), (
-            f"Z+ indicator not showing triggered. Text: '{window._main_screen._lim_zp.text()}'"
-        )
+        assert window._main_screen._lim_zp.objectName() == "limit_triggered"
 
     def test_z_plus_limit_cleared_restores_indicator(self, window, qtbot, hw):
-        """Clearing a triggered limit restores the ◉ indicator."""
+        """Clearing a triggered limit restores the green tile."""
         hw.trigger_limit("Z", "+", True)
         qtbot.wait(120)
         hw.trigger_limit("Z", "+", False)
         qtbot.wait(120)
-        assert "◉" in window._main_screen._lim_zp.text()
+        assert window._main_screen._lim_zp.objectName() == "limit_ok"
+
+
+class TestHalfNutDirectionSelector:
+
+    def test_selector_sets_state(self, window, qtbot):
+        ms = window._main_screen
+        assert window._state.halfnut_dir == 1 and ms._hn_dir_btns[1].isChecked()
+        ms._hn_dir_btns[-1].click()
+        assert window._state.halfnut_dir == -1
+        assert ms._hn_dir_btns[-1].isChecked() and not ms._hn_dir_btns[1].isChecked()
+        ms._hn_dir_btns[1].click()
+        assert window._state.halfnut_dir == 1
+
+
+class TestHalfNutIndicator:
+
+    def test_indicator_follows_lever(self, window, qtbot, hw):
+        ind = window._main_screen._halfnut_ind
+        qtbot.wait(120)
+        assert ind.text() == "RELEASED" and ind.objectName() == "halfnut_off"
+        hw.set_halfnut(True)
+        qtbot.wait(200)
+        assert ind.text() == "ENGAGED" and ind.objectName() == "halfnut_on"
+        hw.set_halfnut(False)
+        qtbot.wait(200)
+        assert ind.text() == "RELEASED"
 
 
 # ── Memory slot isolation ─────────────────────────────────────────────────────

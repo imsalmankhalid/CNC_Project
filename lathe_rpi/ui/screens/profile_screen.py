@@ -52,7 +52,7 @@ class ProfileScreen(QWidget):
             f"color: {CLR_ACCENT}; font-size: 20px; font-weight: bold;"
         )
         self._point_lbl = QLabel("")
-        self._point_lbl.setStyleSheet(f"color: {CLR_TEXT_DIM}; font-size: 14px;")
+        self._point_lbl.setStyleSheet(f"color: {CLR_TEXT_DIM}; font-size: 17px;")
         hdr.addWidget(title)
         hdr.addStretch()
         hdr.addWidget(self._point_lbl)
@@ -85,7 +85,7 @@ class ProfileScreen(QWidget):
         self._sub_info = QLabel("")
         self._sub_info.setAlignment(Qt.AlignCenter)
         self._sub_info.setStyleSheet(
-            f"color: {CLR_TEXT_DIM}; font-size: 15px;"
+            f"color: {CLR_TEXT_DIM}; font-size: 18px;"
         )
         root.addWidget(self._sub_info)
         root.addStretch()

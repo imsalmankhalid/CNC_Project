@@ -82,7 +82,7 @@ class RadiusScreen(QWidget):
         self._sub_info = QLabel("")
         self._sub_info.setAlignment(Qt.AlignCenter)
         self._sub_info.setStyleSheet(
-            f"color: {CLR_TEXT_DIM}; font-size: 15px;"
+            f"color: {CLR_TEXT_DIM}; font-size: 18px;"
         )
         root.addWidget(self._sub_info)
         root.addStretch()

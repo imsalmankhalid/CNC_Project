@@ -21,13 +21,15 @@ from typing import TYPE_CHECKING
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (
     QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
-    QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QButtonGroup, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget,
 )
 
 from ui.theme import (
     CLR_ACCENT, CLR_AMBER, CLR_GREEN, CLR_RED,
     CLR_TEXT_DIM, STYLESHEET,
 )
+import config as cfg
+from core.settings_store import load_jog_ratio, save_jog_ratio
 from core.state_manager import get_state
 
 if TYPE_CHECKING:
@@ -57,7 +59,18 @@ class MainScreen(QWidget):
         self._prev_limit_z = False       # rising-edge detection for sound
         self._prev_limit_x = False
 
+        # Restore the jog ratios saved on the previous run.
+        self._state.jog_ratio_x = load_jog_ratio("x")
+        self._state.jog_ratio_z = load_jog_ratio("z")
+
+        # Slider drags save after a short pause (avoids a write per tick).
+        self._jog_save_timer = QTimer(self)
+        self._jog_save_timer.setSingleShot(True)
+        self._jog_save_timer.setInterval(500)
+        self._jog_save_timer.timeout.connect(self.save_settings)
+
         self._build_ui()
+        self._jog_save_timer.stop()   # initial slider sync is not a user change
 
         # Refresh DRO at 20 Hz
         self._timer = QTimer(self)
@@ -185,7 +198,31 @@ class MainScreen(QWidget):
         for w in (rpm_lbl, self._rpm_val, sep, ipm_lbl, self._feed_val):
             layout.addWidget(w)
         layout.addStretch()
+
+        # Handwheel jog ratios: scale motor travel per handwheel turn (per axis).
+        self._jog_ui = {}
+        for axis, hi in (("x", cfg.JOG_X_RATIO_MAX), ("z", cfg.JOG_Z_RATIO_MAX)):
+            label, slider = self._make_jog_slider(axis, hi)
+            layout.addWidget(label)
+            layout.addWidget(slider)
         return card
+
+    def _make_jog_slider(self, axis: str, ratio_max: float):
+        label = QLabel()
+        label.setObjectName("panel_label")
+
+        scale = round(1.0 / cfg.JOG_RATIO_STEP)
+        slider = QSlider(Qt.Horizontal)
+        slider.setObjectName("jog_slider")
+        slider.setRange(round(cfg.JOG_RATIO_MIN * scale), round(ratio_max * scale))
+        slider.setSingleStep(1)
+        slider.setPageStep(scale // 2 or 1)
+        slider.setMinimumHeight(36)
+        slider.setValue(round(getattr(self._state, f"jog_ratio_{axis}") * scale))
+        slider.valueChanged.connect(lambda v, a=axis: self._on_jog_changed(a, v))
+        self._jog_ui[axis] = (label, slider, scale)
+        self._on_jog_changed(axis, slider.value())
+        return label, slider
 
     def _build_status_panel(self) -> QFrame:
         card = self._make_card()
@@ -209,7 +246,7 @@ class MainScreen(QWidget):
         layout.addWidget(lim_lbl)
 
         lim_grid = QGridLayout()
-        lim_grid.setSpacing(2)
+        lim_grid.setSpacing(6)
         self._lim_zp = self._make_limit_dot("Z+")
         self._lim_zm = self._make_limit_dot("Z-")
         self._lim_xp = self._make_limit_dot("X+")
@@ -219,13 +256,43 @@ class MainScreen(QWidget):
         lim_grid.addWidget(self._lim_xp, 1, 0)
         lim_grid.addWidget(self._lim_xm, 1, 1)
         layout.addLayout(lim_grid)
+
+        layout.addSpacing(8)
+        hn_lbl = QLabel("HALF-NUT")
+        hn_lbl.setObjectName("panel_label")
+        layout.addWidget(hn_lbl)
+
+        self._halfnut_ind = QLabel("RELEASED")
+        self._halfnut_ind.setObjectName("halfnut_off")
+        self._halfnut_ind.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self._halfnut_ind)
+
+        # Half-nut feed direction selector (Z+ / Z-)
+        dir_row = QHBoxLayout()
+        dir_row.setSpacing(6)
+        self._hn_dir_group = QButtonGroup(self)
+        self._hn_dir_group.setExclusive(True)
+        self._hn_dir_btns = {}
+        for sign, text in ((1, "Z+"), (-1, "Z-")):
+            b = QPushButton(text)
+            b.setObjectName("dir_btn")
+            b.setCheckable(True)
+            b.setChecked(self._state.halfnut_dir == sign)
+            self._hn_dir_group.addButton(b)
+            self._hn_dir_btns[sign] = b
+            dir_row.addWidget(b)
+            b.clicked.connect(lambda _=False, s=sign: self._on_halfnut_dir(s))
+        layout.addLayout(dir_row)
+
         layout.addStretch()
         return card
 
     @staticmethod
     def _make_limit_dot(label: str) -> QLabel:
-        lbl = QLabel(f"◉ {label}")
+        lbl = QLabel(label)
         lbl.setObjectName("limit_ok")
+        lbl.setAlignment(Qt.AlignCenter)
+        lbl.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         return lbl
 
     def _build_button_bar(self) -> QFrame:
@@ -283,6 +350,21 @@ class MainScreen(QWidget):
         return bar
 
     # ── Button handlers ───────────────────────────────────────────────────────
+
+    def _on_jog_changed(self, axis: str, value: int) -> None:
+        label, _slider, scale = self._jog_ui[axis]
+        ratio = value / scale
+        setattr(self._state, f"jog_ratio_{axis}", ratio)
+        label.setText(f"JOG {axis.upper()}  x{ratio:.1f}")
+        self._jog_save_timer.start()
+
+    def save_settings(self) -> None:
+        """Persist operator settings (also called on application close)."""
+        save_jog_ratio("x", self._state.jog_ratio_x)
+        save_jog_ratio("z", self._state.jog_ratio_z)
+
+    def _on_halfnut_dir(self, sign: int) -> None:
+        self._state.halfnut_dir = sign
 
     def _on_mem_cycle_x(self) -> None:
         st = self._state
@@ -397,6 +479,9 @@ class MainScreen(QWidget):
 
         # Limit-hit alarm: red DRO box(es), flashing banner, and a beep.
         self._update_limit_alarm(st.limit_z, st.limit_x)
+        hn = st.halfnut_engaged
+        self._halfnut_ind.setText("ENGAGED" if hn else "RELEASED")
+        self._set_object_name(self._halfnut_ind, "halfnut_on" if hn else "halfnut_off")
 
     # ── Limit-hit alarm ───────────────────────────────────────────────────────
 
@@ -419,13 +504,29 @@ class MainScreen(QWidget):
                 self._alarm_banner.hide()
             return
 
-        # Compose the warning text.
+        # Compose the warning text with direction info.
         if limit_z and limit_x:
             msg = "\u26a0  Z & X LIMIT HIT  \u26a0"
         elif limit_z:
-            msg = "\u26a0  Z-AXIS LIMIT HIT  \u26a0"
+            self._play_alarm_sound()
+            # Show which Z direction triggered.
+            if self._state.limit_z_plus and self._state.limit_z_minus:
+                msg = "\u26a0  Z+ & Z- LIMIT HIT  \u26a0"
+            elif self._state.limit_z_plus:
+                msg = "\u26a0  Z+ LIMIT HIT  \u26a0"
+            else:
+                msg = "\u26a0  Z- LIMIT HIT  \u26a0"
+        elif limit_x:
+            self._play_alarm_sound()
+            # Show which X direction triggered.
+            if self._state.limit_x_plus and self._state.limit_x_minus:
+                msg = "\u26a0  X+ & X- LIMIT HIT  \u26a0"
+            elif self._state.limit_x_plus:
+                msg = "\u26a0  X+ LIMIT HIT  \u26a0"
+            else:
+                msg = "\u26a0  X- LIMIT HIT  \u26a0"
         else:
-            msg = "\u26a0  X-AXIS LIMIT HIT  \u26a0"
+            msg = "\u26a0  LIMIT HIT  \u26a0"
         self._alarm_banner.setText(msg)
 
         # Flash: toggle style ~2.5 Hz (every 4 refresh ticks at 20 Hz).
@@ -493,38 +594,53 @@ class MainScreen(QWidget):
         # Project dir = two levels up from this file (ui/screens/ -> lathe_rpi/).
         base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         path = os.path.join(base, rel)
-        return path if os.path.isfile(path) else None
+        if os.path.isfile(path):
+            return path
+        # Fallback: try 995.wav in the project root
+        fallback = "/home/cnc/CNC_Project/lathe_rpi/995.wav"
+        return fallback if os.path.isfile(fallback) else None
 
     @staticmethod
     def _spawn_wav_player(wav: str) -> bool:
         """Start a non-blocking WAV playback via aplay or ffplay. Returns True on success."""
         import shutil
         import subprocess
-        players = (
-            ["aplay", "-q", wav],
-            ["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", wav],
-            ["paplay", wav],
+        import time
+        if not shutil.which("aplay"):
+            return False
+        # Try both HDMI ports plus the ALSA default, since only one HDMI
+        # output may actually have a display/speaker attached.
+        devices = (
+            "hdmi:CARD=vc4hdmi1,DEV=0",
+            "hdmi:CARD=vc4hdmi0,DEV=0",
+            "default",
         )
-        for cmd in players:
-            if shutil.which(cmd[0]):
-                try:
-                    subprocess.Popen(
-                        cmd,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                    )
-                    return True
-                except Exception:
-                    continue
+        for device in devices:
+            try:
+                proc = subprocess.Popen(
+                    ["aplay", "-D", device, "-q", wav],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except Exception:
+                continue
+            # aplay fails fast (open error) if the device is unusable;
+            # give it a moment then check it's still alive/succeeded.
+            time.sleep(0.1)
+            if proc.poll() is None or proc.returncode == 0:
+                return True
         return False
 
     @staticmethod
     def _update_limit(lbl: QLabel, triggered: bool, name: str) -> None:
-        if triggered:
-            lbl.setText(f"⬛ {name}")
-            lbl.setObjectName("limit_triggered")
-        else:
-            lbl.setText(f"◉ {name}")
-            lbl.setObjectName("limit_ok")
+        lbl.setText(name)
+        MainScreen._set_object_name(
+            lbl, "limit_triggered" if triggered else "limit_ok")
+
+    @staticmethod
+    def _set_object_name(lbl: QLabel, name: str) -> None:
+        if lbl.objectName() == name:
+            return
+        lbl.setObjectName(name)
         lbl.style().unpolish(lbl)
         lbl.style().polish(lbl)

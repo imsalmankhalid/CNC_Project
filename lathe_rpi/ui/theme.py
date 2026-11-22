@@ -18,7 +18,7 @@ CLR_GREEN       = "#00e676"   # status OK
 CLR_AMBER       = "#ffab00"   # warning
 CLR_RED         = "#ff1744"   # error / limit / estop
 CLR_TEXT        = "#e0e0e0"   # primary text
-CLR_TEXT_DIM    = "#757575"   # secondary / label text
+CLR_TEXT_DIM    = "#ffffff"   # label text (white for readability on the dark UI)
 CLR_BTN_NORMAL  = "#1e3a4a"   # button background (normal)
 CLR_BTN_HOVER   = "#1e5070"   # button hover / pressed
 CLR_BTN_ACTIVE  = "#00c8ff"   # button when toggled active
@@ -70,14 +70,14 @@ QLabel#dro_value_alarm {{
 
 QLabel#dro_axis_label {{
     color: {CLR_TEXT_DIM};
-    font-size: 20px;
+    font-size: 24px;
     font-weight: bold;
     padding-right: 6px;
 }}
 
 QLabel#dro_unit_label {{
     color: {CLR_TEXT_DIM};
-    font-size: 16px;
+    font-size: 20px;
     padding-left: 4px;
 }}
 
@@ -108,7 +108,27 @@ QLabel#feed_value {{
 
 QLabel#panel_label {{
     color: {CLR_TEXT_DIM};
-    font-size: 13px;
+    font-size: 17px;
+    font-weight: bold;
+}}
+
+/* ── Jog-ratio slider ─── */
+QSlider#jog_slider::groove:horizontal {{
+    height: 8px;
+    background: {CLR_BORDER};
+    border-radius: 4px;
+}}
+
+QSlider#jog_slider::sub-page:horizontal {{
+    background: {CLR_ACCENT};
+    border-radius: 4px;
+}}
+
+QSlider#jog_slider::handle:horizontal {{
+    background: {CLR_ACCENT};
+    width: 28px;
+    margin: -14px 0;
+    border-radius: 14px;
 }}
 
 /* ── Cards / panels ─── */
@@ -147,6 +167,13 @@ QPushButton:checked {{
     border-color: {CLR_ACCENT};
 }}
 
+QPushButton#dir_btn {{
+    min-height: 40px;
+    font-size: 20px;
+    border-radius: 6px;
+    padding: 0 4px;
+}}
+
 QPushButton#mode_btn {{
     min-height: 56px;
     border-radius: 8px;
@@ -179,22 +206,39 @@ QLabel#zstop_set {{
 
 QLabel#zstop_notset {{
     color: {CLR_TEXT_DIM};
-    font-size: 14px;
+    font-size: 17px;
     border: 1px solid {CLR_BORDER};
     border-radius: 4px;
     padding: 3px 8px;
 }}
 
 /* ── Limit / estop indicators ─── */
+QLabel#limit_ok, QLabel#limit_triggered, QLabel#halfnut_off, QLabel#halfnut_on {{
+    font-size: 20px;
+    font-weight: bold;
+    border-radius: 6px;
+    padding: 6px 2px;
+    min-height: 30px;
+}}
+
 QLabel#limit_ok {{
-    color: {CLR_GREEN};
-    font-size: 12px;
+    color: #00210f;
+    background-color: {CLR_GREEN};
 }}
 
 QLabel#limit_triggered {{
-    color: {CLR_RED};
-    font-size: 12px;
-    font-weight: bold;
+    color: white;
+    background-color: {CLR_RED};
+}}
+
+QLabel#halfnut_off {{
+    color: {CLR_TEXT_DIM};
+    background-color: {CLR_BORDER};
+}}
+
+QLabel#halfnut_on {{
+    color: #2a1c00;
+    background-color: {CLR_AMBER};
 }}
 
 /* ── Flashing limit-hit warning banner (overlay) ─── */
