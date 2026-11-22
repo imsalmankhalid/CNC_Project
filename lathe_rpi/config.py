@@ -26,7 +26,7 @@ X_HANDWHEEL       = 0.100 * 25.4   # X travel (mm) per handwheel rev = 0.100 in 
 X_ENC_CNT_PER_REV = 125      # measured 11-22 15:13: 124-125 counts per handwheel rev
 X_MTR_CNT_PER_REV = 800
 # Measured motor steps per mm of REAL cross-slide travel (None = derive from above).
-X_STEPS_PER_MM_CAL = 193.0   # measured 11-22 15:13 (196) and earlier (190); +-3%
+X_STEPS_PER_MM_CAL = 183.3   # measured 11-22 15:24 (dial vs logged steps, 182-184); X now ~99%
 
 # ── Spindle limits ──────────────────────────────────────────────────────────
 SPNDL_RPM_MAX     = 2060.0
@@ -53,7 +53,7 @@ JOG_Z_RATIO_DEFAULT = 1.0    # Z value at first start-up (1.0 = calibrated 0.600
 JOG_MAX_BACKLOG_STEPS = 40
 # ...but never less than this many ENCODER counts, so an axis that needs many
 # motor steps per encoder count (Z: ~50) is not truncated below one full count.
-JOG_MIN_BACKLOG_COUNTS = 0.0
+JOG_MIN_BACKLOG_COUNTS = 25.0
 # Anti-dither: after moving one way, a REVERSAL must reach this many encoder
 # counts before the motor follows.  Stops the motor buzzing back and forth when
 # the handwheel is only touched / the encoder flickers by +-1 count.
@@ -65,9 +65,9 @@ JOG_X_REVERSAL_DEADBAND_COUNTS = 0.0
 # makes the ClearPath buzz instead of move.  Steps are instead issued with a
 # ramp: start slow, accelerate up to the max rate, and restart slow after a pause.
 # Lower MAX/ACCEL if Z still buzzes; raise them for faster jogging.  0 = unpaced.
-JOG_Z_MAX_RATE_SPS   = 0        # 0 = unpaced (original behaviour)
-JOG_Z_START_RATE_SPS = 1000     # step rate when starting from rest
-JOG_Z_ACCEL_SPS2     = 40000    # acceleration (steps/s per second)
+JOG_Z_MAX_RATE_SPS   = 3000     # max jog step rate (steps/s); 0 = unpaced
+JOG_Z_START_RATE_SPS = 800      # step rate when starting from rest
+JOG_Z_ACCEL_SPS2     = 20000    # acceleration (steps/s per second)
 JOG_PACE_RESTART_S   = 0.03     # idle longer than this -> ramp restarts from slow
 # Where operator settings (the jog slider values) are saved between runs.
 # Relative paths are relative to the project dir.

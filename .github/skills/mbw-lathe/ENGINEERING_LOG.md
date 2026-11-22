@@ -20,10 +20,10 @@ Pushing to GitHub needs credentials that this machine did not have.
 | Z handwheel travel | `Z_HANDWHEEL = 0.600 in` | target |
 | X handwheel travel | `X_HANDWHEEL = 0.100 in` | target |
 | Encoder counts/rev | `X = 125`, `Z = 200` | **measured** from `CALIB seg` (124–125 / 199–200) |
-| Steps/mm override | `X_STEPS_PER_MM_CAL = 193.0`, `Z_STEPS_PER_MM_CAL = 106.0` | **measured** 11-22 15:13 (X ±3 %, Z ±8 %); config's pitch assumptions (X 400, Z 160 steps/mm) were wrong |
-| Resulting jog | X 3.92 steps/count (490/rev), Z 8.08 steps/count (1615/rev) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
+| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 106.0` | X **verified** 11-22 15:24 (real/DRO 1.05 at 193 → 183.3; expect ~99 %). Z 106 is **unverified/in doubt** – see Z problem below |
+| Resulting jog | X 3.72 steps/count (466/rev), Z 8.08 steps/count (1615/rev) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
 | Jog sliders | X 1.0–15.0, Z 1.0–4.0, default 1.0 | persisted in `user_settings.json` |
-| Z jog pacing | `JOG_Z_MAX_RATE_SPS = 0` (off) | code kept; was on at 8000 sps in the reverted attempt |
+| Z jog pacing | ON: start 800 / max 3000 sps / accel 20000; `JOG_MIN_BACKLOG_COUNTS = 25` | trying to stop Z losing steps in 8-step bursts |
 | Z reversal deadband | `0.0` | code kept |
 | Half-nut | active-low + inverted (engaged = switch open), Z+/Z- selector in UI | hardware-timed pulses on Pi 5 |
 | Debug | `DEBUG_HAL=True`, `DEBUG_STEP_LOG=False`, `CALIB_TRACE=True` | `DEBUG_HAL` adds timing jitter; turn off for normal use |
@@ -34,6 +34,8 @@ Z motor **lost most of those steps** (3902 steps moved only 0.230 in = 668
 steps/mm, but 319 steps at a slow rate moved 0.12 in = ~106 steps/mm). Never
 derive steps/mm from a run where steps may have been dropped; keep jog step
 density low (now ~8 steps/count).
+**Z problem (11-22 15:24):** at 8 steps/count Z moved only 0.083–0.093 in/rev (DRO 0.600). Real Z travel/rev was ~0.09–0.12 in for 319, 1601 AND 3902 steps/rev, i.e. nearly independent of commanded steps; user confirmed **only the motors move the axes** (no mechanical handwheel link). So the Z motor loses most steps in fast bursts (≈84 % lost vs 106 steps/mm; 1–2 step bursts worked). Z steps/mm is NOT yet known reliably.
+**Next:** re-test Z with pacing on; if real/DRO still ≠ 1, run `test/calibration_tool.py --axis z` (motor-only, slow steps) and check ClearPath MSP velocity/accel limits and step-input settings.
 **Awaiting:** machine verification of the new calibration (1 rev should read
 0.600 Z / 0.100 X on both the dial and the DRO). Z +/- differ ~12 % (backlash or
 lost steps?) – re-measure with `test/calibration_tool.py` motor test.
@@ -104,6 +106,15 @@ Conclusions so far (derived, **not yet verified with the calibration tool**):
 ---
 
 ## Change history (newest first)
+
+### 2026-11-22 15:30 – X fixed, Z pacing re-enabled
+- Data (dial vs DRO, CALIB seg confirmed 125 enc/rev X, 200 Z, steps = enc × 3.89 X / 8.04 Z):
+  X+ 1/2 rev real 0.104/0.209 vs DRO 0.0991/0.1991; X− 0.104/0.210 vs 0.0989/0.1989
+  (real/DRO 1.05) → `X_STEPS_PER_MM_CAL` 193 → **183.3**.
+  Z+ 1/2 rev real 0.093/0.187 vs DRO 0.5969/1.1974; Z− 0.083/0.174 vs 0.6002/1.1971
+  (real/DRO ≈ 0.15) → Z cannot be fixed by scaling; steps are being lost.
+- Config: `X_STEPS_PER_MM_CAL=183.3`; Z pacing on (800/3000 sps, accel 20000);
+  `JOG_MIN_BACKLOG_COUNTS=25` so the pacing ramp isn't truncated.
 
 ### 2026-11-22 15:15 – Calibration from measured data (applied)
 - Input: operator dial readings + `CALIB seg` lines (see data table below).
