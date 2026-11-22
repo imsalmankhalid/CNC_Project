@@ -16,7 +16,7 @@ Z_MTR_CNT_PER_REV = 800      # Z motor counts / revolution  (set in ClearPath MS
 Z_MAX_TRAVEL_MM   = 1000     # maximum travel range (mm)
 # Measured motor steps per mm of REAL carriage travel (from test/calibration_tool.py).
 # None = derive from the screw pitch / pulley ratio above.
-Z_STEPS_PER_MM_CAL = 690.0   # measured 11-22 15:35 (3x jog: 4774 steps -> 0.274 in = 686) + earlier runs 668-758; 15:13 run (105) was an outlier
+Z_STEPS_PER_MM_CAL = 665.4   # tuned 11-22 15:56: real 0.619 in vs DRO 0.5969 at 690 -> 690*0.5969/0.619
 
 # ── X-Axis mechanics ────────────────────────────────────────────────────────
 X_MTR_PULLEY      = 24

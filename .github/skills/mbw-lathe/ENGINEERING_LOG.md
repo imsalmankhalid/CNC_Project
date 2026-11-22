@@ -20,8 +20,8 @@ Pushing to GitHub needs credentials that this machine did not have.
 | Z handwheel travel | `Z_HANDWHEEL = 0.600 in` | target |
 | X handwheel travel | `X_HANDWHEEL = 0.100 in` | target |
 | Encoder counts/rev | `X = 125`, `Z = 200` | **measured** from `CALIB seg` (124–125 / 199–200) |
-| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 690.0` | X from 11-22 15:24 data (expect ~99 %). Z from 15:35 3× run (686) + earlier 668–758; **verify** |
-| Resulting jog | X 3.72 steps/count (466/rev), Z 52.6 steps/count (10,516/rev) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
+| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 665.4` | X from 11-22 15:24 data (expect ~99 %). Z tuned 15:56 (was 690: real 0.619 vs DRO 0.5969); **verify Z−** |
+| Resulting jog | X 3.72 steps/count (466/rev), Z 50.7 steps/count (10,141/rev) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
 | Jog sliders | X 1.0–15.0, Z 1.0–4.0, default 1.0 | persisted in `user_settings.json` |
 | Z jog | **smooth** hardware-timed follower (`JOG_Z_SMOOTH`, max 12000 sps, accel 60000, follow 30 ms, 10 ms segments, 25 ms lookahead, backlog 600 steps) | Pi 5 only; mock/pigpio use the paced software path |
 | Z reversal deadband | `0.0` | code kept |
@@ -93,6 +93,12 @@ Targets: **Z 1 rev = 0.600 in, X 1 rev = 0.100 in.**
 | | | X+ 2 rev | +0.0097 | 0.020 | +250, 99 steps |
 | | | X− 1 rev | −0.0048 | 0.010 | −125, 50 steps |
 | | | X− 2 rev | −0.0097 | 0.020 | −250, 99 steps |
+| 11-22 15:24 | X 193 steps/mm, Z 106 | X+ 1/2 rev | 0.0991 / 0.1991 | 0.104 / 0.209 | 125/rev, 486 steps/rev |
+| | | X− 1/2 rev | −0.0989 / −0.1989 | 0.104 / 0.210 | 125/rev |
+| | | Z+ 1/2 rev | 0.5969 / 1.1974 | 0.093 / 0.187 | 199/rev, 1601 steps |
+| | | Z− 1/2 rev | −0.6002 / −1.1971 | 0.083 / 0.174 | 199/rev |
+| 11-22 15:35 | Z 106, jog 3× | Z− 1 rev | −1.7995 | 0.274 | 200, 4774 steps |
+| 11-22 15:56 | Z 690, jog 1×, smooth | Z+ 1 rev | 0.5969 | 0.619 | 199, ~10,410 steps |
 
 (Dial resolution on X was 0.010 in ⇒ ±5 % on X; "2 rev" = two consecutive 1-rev turns without re-zeroing.)
 
@@ -108,6 +114,10 @@ Conclusions so far (derived, **not yet verified with the calibration tool**):
 ---
 
 ## Change history (newest first)
+
+### 2026-11-22 15:56 – Z fine tune
+- Data: Z+ 1 rev at 1× (smooth jog): real 0.619 in, DRO 0.5969 (trace: 199 counts, ~10,410 steps).
+- `Z_STEPS_PER_MM_CAL` 690 → **665.4** (= 690 × 0.5969 / 0.619). Expected 1 rev = 0.600 in real and on DRO.
 
 ### 2026-11-22 15:45 – Z calibration corrected + smooth Z jog + lgpio hole fix
 - Data: jog Z 3×, 1 rev Z−: DRO −1.7995, real 0.274 in; trace 200 counts / 4774 steps
