@@ -45,7 +45,7 @@ class TestZHandwheel:
         hw, state = hw_state
         mc = MotionController(hw)
         mc._z_enc_old = 0
-        # AMT103-V at 2000 CPR: Z_COUNT_ADJ_INV = 0.625 → need >= 0.625 enc counts
+        # AMT103-V at 2000 CPR: Z_COUNT_ADJ_INV ≈ 0.82 → need >= 0.82 enc counts
         # Send 0 (no change) → no step
         mc._process_z_handwheel()
         assert hw.z_steps_issued == 0
@@ -150,3 +150,168 @@ class TestLimitSwitchPolling:
         hw.trigger_limit("Z", "+", False)
         mc._check_limits()
         assert state.limit_z_plus is False
+
+
+class TestJogRatio:
+    """Per-axis handwheel jog ratio multiplies motor steps per encoder count."""
+
+    def _z_steps(self, hw_state, ratio, enc=3):
+        hw, state = hw_state
+        state.jog_ratio_z = ratio
+        hw.z_steps_issued = 0
+        mc = MotionController(hw)
+        mc._z_enc_old = hw.get_z_encoder()
+        for _ in range(enc):
+            hw.simulate_z_encoder(1)
+            mc._process_z_handwheel()
+        return abs(hw.z_steps_issued)
+
+    def test_higher_ratio_gives_proportionally_more_steps(self, hw_state):
+        base = self._z_steps(hw_state, 1.0)
+        fast = self._z_steps(hw_state, 2.0)
+        assert fast >= 2 * base - 1
+
+    def test_ratio_is_clamped_per_axis(self, hw_state):
+        hw, state = hw_state
+        mc = MotionController(hw)
+        state.jog_ratio_z, state.jog_ratio_x = 100.0, 100.0
+        assert mc._jog_ratio("z") == cfg.JOG_Z_RATIO_MAX
+        assert mc._jog_ratio("x") == cfg.JOG_X_RATIO_MAX
+        state.jog_ratio_z, state.jog_ratio_x = 0.0, 0.0
+        assert mc._jog_ratio("z") == cfg.JOG_RATIO_MIN
+
+    def test_axes_use_independent_ratios(self, hw_state):
+        hw, state = hw_state
+
+        def x_travel(ratio):
+            state.mtr_pos_x = 0
+            state.jog_ratio_x = ratio
+            mc = MotionController(hw)
+            mc._x_enc_old = hw.get_x_encoder()
+            for _ in range(3):
+                hw.simulate_x_encoder(1)
+                mc._process_x_handwheel()
+            return abs(state.mtr_pos_x)
+
+        state.jog_ratio_z = 1.0
+        assert x_travel(3.0) >= 3 * x_travel(1.0) - 3   # X scaled by its own ratio
+        assert self._z_steps(hw_state, 1.0) > 0          # Z unaffected by X slider
+
+    def test_backlog_is_capped_so_motor_stops_quickly(self, hw_state):
+        hw, state = hw_state
+        state.jog_ratio_z = cfg.JOG_Z_RATIO_MAX
+        mc = MotionController(hw)
+        mc._z_enc_old = 0
+        hw.simulate_z_encoder(100_000)  # huge burst of encoder counts
+        mc._process_z_handwheel()
+        z_adj = cfg.Z_COUNT_ADJ_INV / cfg.JOG_Z_RATIO_MAX
+        cap_steps = max(cfg.JOG_MAX_BACKLOG_STEPS, cfg.JOG_MIN_BACKLOG_COUNTS / z_adj)
+        assert abs(hw.z_steps_issued) <= cap_steps + 1
+
+    def test_single_count_is_not_truncated_by_backlog_cap(self, hw_state):
+        """Z needs ~50 motor steps per encoder count; none may be dropped."""
+        hw, state = hw_state
+        state.jog_ratio_z = 1.0
+        mc = MotionController(hw)
+        mc._z_enc_old = 0
+        hw.simulate_z_encoder(1)
+        mc._process_z_handwheel()
+        assert abs(hw.z_steps_issued) == pytest.approx(1 / cfg.Z_COUNT_ADJ_INV, abs=1.5)
+
+
+class TestJogRatioPersistence:
+    def test_saved_ratios_are_restored_per_axis_and_clamped(self):
+        from core.settings_store import load_jog_ratio, save_jog_ratio
+        assert load_jog_ratio("x") == cfg.JOG_X_RATIO_DEFAULT  # nothing saved yet
+        assert load_jog_ratio("z") == cfg.JOG_Z_RATIO_DEFAULT
+        save_jog_ratio("x", 7.5)
+        save_jog_ratio("z", 2.5)
+        assert load_jog_ratio("x") == 7.5
+        assert load_jog_ratio("z") == 2.5
+        save_jog_ratio("z", 999)
+        assert load_jog_ratio("z") == cfg.JOG_Z_RATIO_MAX
+
+    def test_legacy_single_ratio_key_loads_as_x(self):
+        import json
+        from core.settings_store import load_jog_ratio
+        with open(cfg.USER_SETTINGS_FILE, "w") as fh:
+            json.dump({"jog_ratio": 4.0}, fh)
+        assert load_jog_ratio("x") == 4.0
+        assert load_jog_ratio("z") == cfg.JOG_Z_RATIO_DEFAULT
+
+    def test_corrupt_file_falls_back_to_default(self):
+        from core.settings_store import load_jog_ratio
+        with open(cfg.USER_SETTINGS_FILE, "w") as fh:
+            fh.write("{not json")
+        assert load_jog_ratio("x") == cfg.JOG_X_RATIO_DEFAULT
+
+
+class TestCalibration:
+    """One handwheel revolution must give the specified carriage/cross-slide travel."""
+
+    def test_z_one_rev_is_0600_inch(self, hw_state):
+        hw, state = hw_state
+        state.jog_ratio_z = 1.0
+        mc = MotionController(hw)
+        mc._z_enc_old = 0
+        for _ in range(cfg.Z_ENC_CNT_PER_REV):   # turn the wheel one count at a time
+            hw.simulate_z_encoder(1)
+            mc._process_z_handwheel()
+        assert abs(state.z_display_mm() / 25.4) == pytest.approx(0.600, abs=0.002)
+
+    def test_x_one_rev_is_0100_inch(self, hw_state):
+        hw, state = hw_state
+        state.jog_ratio_x = 1.0
+        mc = MotionController(hw)
+        mc._x_enc_old = 0
+        for _ in range(cfg.X_ENC_CNT_PER_REV):
+            hw.simulate_x_encoder(1)
+            mc._process_x_handwheel()
+        assert abs(state.x_display_mm() / 25.4) == pytest.approx(0.100, abs=0.002)
+
+
+class TestAntiDither:
+    def test_encoder_flicker_does_not_move_motor_back_and_forth(self, hw_state):
+        hw, state = hw_state
+        state.jog_ratio_z = 1.0
+        mc = MotionController(hw)
+        mc._z_enc_old = 0
+        hw.simulate_z_encoder(5)           # real movement
+        mc._process_z_handwheel()
+        issued = hw.z_steps_issued
+        for _ in range(10):                # touch: +-1 count flicker
+            hw.simulate_z_encoder(-1)
+            mc._process_z_handwheel()
+            hw.simulate_z_encoder(1)
+            mc._process_z_handwheel()
+        assert hw.z_steps_issued == issued
+
+    def test_real_reversal_still_follows(self, hw_state):
+        hw, state = hw_state
+        state.jog_ratio_z = 1.0
+        mc = MotionController(hw)
+        mc._z_enc_old = 0
+        hw.simulate_z_encoder(5)
+        mc._process_z_handwheel()
+        for _ in range(5):
+            hw.simulate_z_encoder(-1)
+            mc._process_z_handwheel()
+        assert state.mtr_pos_z == pytest.approx(0, abs=cfg.Z_COUNT_ADJ_INV ** -1 * 2)
+
+
+class TestZJogPacing:
+    def test_z_steps_ramp_from_slow_and_never_exceed_max_rate(self, hw_state):
+        hw, state = hw_state
+        state.jog_ratio_z = 1.0
+        times = []
+        orig = hw.z_step
+        hw.z_step = lambda n: (times.append(time.perf_counter()), orig(n))[1]
+        mc = MotionController(hw)
+        mc._z_enc_old = 0
+        hw.simulate_z_encoder(2)          # ~100 steps from rest
+        mc._process_z_handwheel()
+        gaps = [b - a for a, b in zip(times, times[1:])]
+        assert len(times) > 50
+        assert gaps[0] >= 0.8 / cfg.JOG_Z_START_RATE_SPS      # starts slow
+        assert min(gaps) >= 0.7 / cfg.JOG_Z_MAX_RATE_SPS      # never above max
+        assert sum(gaps[:10]) > 2 * sum(gaps[-10:])           # speeds up

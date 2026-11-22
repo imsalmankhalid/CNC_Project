@@ -72,10 +72,14 @@ class MotionController:
         # Z encoder buffer state
         self._z_enc_old: int = 0
         self._z_enc_buf: float = 0.0
+        self._z_last_dir: int = 0   # last direction the motor moved (anti-dither)
+        self._z_rate: float = 0.0   # current paced jog step rate (steps/s)
+        self._z_last_t: float = 0.0   # when the last paced step was issued
 
         # X encoder buffer state
         self._x_enc_old: int = 0
         self._x_enc_buf: float = 0.0
+        self._x_last_dir: int = 0
 
         # Last logged limit-switch snapshot (for change-only debug logging)
         self._limits_log: tuple | None = None
@@ -134,6 +138,35 @@ class MotionController:
             if remaining > 0:
                 time.sleep(remaining / 1_000_000)
 
+    def _pace_z_step(self) -> None:
+        """Wait so Z jog steps follow a ramp (start slow, accelerate to max)."""
+        max_r = cfg.JOG_Z_MAX_RATE_SPS
+        if not max_r:
+            return
+        now = time.perf_counter()
+        dt = now - self._z_last_t
+        if dt > cfg.JOG_PACE_RESTART_S or self._z_rate <= 0:
+            self._z_rate = min(cfg.JOG_Z_START_RATE_SPS, max_r)
+        else:
+            # v += a * (time of the previous step interval = 1/v)
+            self._z_rate = min(max_r, self._z_rate + cfg.JOG_Z_ACCEL_SPS2 / self._z_rate)
+        target = self._z_last_t + 1.0 / self._z_rate
+        if dt <= cfg.JOG_PACE_RESTART_S:
+            delay = target - now
+            if delay > 0.0015:
+                time.sleep(delay - 0.001)
+            while time.perf_counter() < target:
+                pass
+        self._z_last_t = time.perf_counter()
+
+    def _jog_ratio(self, axis: str) -> float:
+        """Motor steps per nominal step for handwheel jogging (clamped)."""
+        if axis == "z":
+            ratio, hi = self._state.jog_ratio_z, cfg.JOG_Z_RATIO_MAX
+        else:
+            ratio, hi = self._state.jog_ratio_x, cfg.JOG_X_RATIO_MAX
+        return min(max(ratio, cfg.JOG_RATIO_MIN), hi)
+
     # ── Z-axis handwheel ─────────────────────────────────────────────────────
 
     def _process_z_handwheel(self) -> None:
@@ -157,6 +190,9 @@ class MotionController:
                       self._z_enc_buf)
 
         self._z_enc_buf += float(enc_new) - float(self._z_enc_old)
+
+        # Encoder counts per motor step, scaled by the operator's jog ratio.
+        z_adj = cfg.Z_COUNT_ADJ_INV / self._jog_ratio("z")
 
         # ------------------------------------------------------------------
         # TEMPORARY (bench testing): Z uses the SAME simple ±1-per-count
@@ -190,20 +226,41 @@ class MotionController:
         # (also see git history for the full original implementation).
         # ------------------------------------------------------------------
 
-        while abs(self._z_enc_buf) >= cfg.Z_COUNT_ADJ_INV:
-            # Clamp buffer to protect against runaway when spun very fast
-            if abs(self._z_enc_buf) > cfg.Z_MAX_ENC_BUF:
-                self._z_enc_buf = (
-                    cfg.Z_MAX_ENC_BUF if self._z_enc_buf > 0 else -cfg.Z_MAX_ENC_BUF
-                )
+        while abs(self._z_enc_buf) >= z_adj:
+            # Limit the queued backlog so the motor stops promptly after the
+            # handwheel stops (instead of running down a long step queue).
+            z_cap = min(cfg.Z_MAX_ENC_BUF, max(
+                cfg.JOG_MAX_BACKLOG_STEPS * z_adj, cfg.JOG_MIN_BACKLOG_COUNTS))
+            if abs(self._z_enc_buf) > z_cap:
+                self._z_enc_buf = z_cap if self._z_enc_buf > 0 else -z_cap
 
             # Simple proportional step, identical to the X axis
             step_size = 1 if self._z_enc_buf > 0 else -1
 
+            # Anti-dither: ignore a small reversal; the buffer keeps the
+            # remainder so real movement is never lost.
+            if (step_size != self._z_last_dir and self._z_last_dir != 0
+                    and abs(self._z_enc_buf) < cfg.JOG_Z_REVERSAL_DEADBAND_COUNTS):
+                break
+
+            # Per-direction limit checks — stop before driving into an end stop
+            if step_size > 0 and self._state.limit_z_plus:
+                if self._debug:
+                    log.debug("Z+ step BLOCKED by limit_z_plus (buf %.1f)",
+                              self._z_enc_buf)
+                break
+            if step_size < 0 and self._state.limit_z_minus:
+                if self._debug:
+                    log.debug("Z- step BLOCKED by limit_z_minus (buf %.1f)",
+                              self._z_enc_buf)
+                break
+
+            self._pace_z_step()
             self._hw.z_step(step_size)
             self._state.mtr_pos_z += step_size
+            self._z_last_dir = step_size
 
-            if self._debug:
+            if self._debug and cfg.DEBUG_STEP_LOG:
                 log.debug("Z step %+d -> mtr_pos_z=%d",
                           step_size, self._state.mtr_pos_z)
 
@@ -212,7 +269,7 @@ class MotionController:
             self._z_enc_buf = (
                 self._z_enc_buf
                 + float(enc_new2) - float(enc_new)
-                - float(step_size) * cfg.Z_COUNT_ADJ_INV
+                - float(step_size) * z_adj
             )
             enc_new = enc_new2
 
@@ -241,14 +298,20 @@ class MotionController:
 
         self._x_enc_buf += float(enc_new) - float(self._x_enc_old)
 
-        while abs(self._x_enc_buf) >= cfg.X_COUNT_ADJ_INV:
-            if abs(self._x_enc_buf) > cfg.X_COUNT_ADJ_INV * 600:
-                # Clamp X buffer (X has no explicit max buf constant in original)
-                cap = cfg.X_COUNT_ADJ_INV * 600
-                self._x_enc_buf = cap if self._x_enc_buf > 0 else -cap
+        x_adj = cfg.X_COUNT_ADJ_INV / self._jog_ratio("x")
+
+        while abs(self._x_enc_buf) >= x_adj:
+            # Limit the queued backlog so the motor stops promptly.
+            x_cap = max(cfg.JOG_MAX_BACKLOG_STEPS * x_adj, cfg.JOG_MIN_BACKLOG_COUNTS)
+            if abs(self._x_enc_buf) > x_cap:
+                self._x_enc_buf = x_cap if self._x_enc_buf > 0 else -x_cap
 
             # Simple proportional step for X (X is accuracy-focused, not velocity)
             step_size = 1 if self._x_enc_buf > 0 else -1
+
+            if (step_size != self._x_last_dir and self._x_last_dir != 0
+                    and abs(self._x_enc_buf) < cfg.JOG_X_REVERSAL_DEADBAND_COUNTS):
+                break
 
             if step_size > 0 and self._state.limit_x_plus:
                 if self._debug:
@@ -263,8 +326,9 @@ class MotionController:
 
             self._hw.x_step(step_size)
             self._state.mtr_pos_x += step_size
+            self._x_last_dir = step_size
 
-            if self._debug:
+            if self._debug and cfg.DEBUG_STEP_LOG:
                 log.debug("X step %+d -> mtr_pos_x=%d",
                           step_size, self._state.mtr_pos_x)
 
@@ -272,7 +336,7 @@ class MotionController:
             self._x_enc_buf = (
                 self._x_enc_buf
                 + float(enc_new2) - float(enc_new)
-                - float(step_size) * cfg.X_COUNT_ADJ_INV
+                - float(step_size) * x_adj
             )
             enc_new = enc_new2
 
@@ -298,8 +362,8 @@ class MotionController:
 
         # Whole-axis limit: a single switch per axis (Z→GPIO16, X→GPIO8) trips
         # either direction.  Motion on that axis is blocked while True.
-        st.limit_z = st.limit_z_plus
-        st.limit_x = st.limit_x_plus 
+        st.limit_z = st.limit_z_plus or st.limit_z_minus
+        #st.limit_x = st.limit_x_plus or st.limit_x_minus 
 
         if self._debug:
             snapshot = (st.limit_z, st.limit_x)

@@ -12,6 +12,7 @@ import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import pytest
+import config as cfg
 from hal.mock_interface import MockInterface
 from core.state_manager import reset_state
 
@@ -34,3 +35,9 @@ def state():
 def hw_state(hw, state):
     """Convenience fixture returning (hw, state) together."""
     return hw, state
+
+
+@pytest.fixture(autouse=True)
+def isolated_user_settings(tmp_path, monkeypatch):
+    """Keep tests from reading/writing the real user_settings.json."""
+    monkeypatch.setattr(cfg, "USER_SETTINGS_FILE", str(tmp_path / "user_settings.json"))
