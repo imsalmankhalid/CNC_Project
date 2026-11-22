@@ -10,23 +10,23 @@ All distances in mm, angles in degrees, speeds in mm/min or RPM.
 Z_MTR_PULLEY      = 28       # teeth on Z motor pulley
 Z_SCR_PULLEY      = 28       # teeth on Z screw pulley
 Z_SCR_PITCH       = 5.0      # Z lead-screw pitch (mm)
-Z_HANDWHEEL       = 20.0     # Z linear motion (mm) per handwheel revolution
-Z_ENC_CNT_PER_REV = 2000     # Z encoder counts / revolution  (4× if quadrature)
+Z_HANDWHEEL       = 0.600 * 25.4   # Z carriage travel (mm) per handwheel rev = 0.600 in (target)
+Z_ENC_CNT_PER_REV = 200      # measured 11-22 15:13: 199-200 counts per handwheel rev
 Z_MTR_CNT_PER_REV = 800      # Z motor counts / revolution  (set in ClearPath MSP)
 Z_MAX_TRAVEL_MM   = 1000     # maximum travel range (mm)
 # Measured motor steps per mm of REAL carriage travel (from test/calibration_tool.py).
 # None = derive from the screw pitch / pulley ratio above.
-Z_STEPS_PER_MM_CAL = None
+Z_STEPS_PER_MM_CAL = 106.0   # measured 11-22 15:13 (dial vs logged steps; +-8%); see ENGINEERING_LOG
 
 # ── X-Axis mechanics ────────────────────────────────────────────────────────
 X_MTR_PULLEY      = 24
 X_SCR_PULLEY      = 24
 X_SCR_PITCH       = 2.0
-X_HANDWHEEL       = 2.0
-X_ENC_CNT_PER_REV = 2000
+X_HANDWHEEL       = 0.100 * 25.4   # X travel (mm) per handwheel rev = 0.100 in (target)
+X_ENC_CNT_PER_REV = 125      # measured 11-22 15:13: 124-125 counts per handwheel rev
 X_MTR_CNT_PER_REV = 800
 # Measured motor steps per mm of REAL cross-slide travel (None = derive from above).
-X_STEPS_PER_MM_CAL = None
+X_STEPS_PER_MM_CAL = 193.0   # measured 11-22 15:13 (196) and earlier (190); +-3%
 
 # ── Spindle limits ──────────────────────────────────────────────────────────
 SPNDL_RPM_MAX     = 2060.0

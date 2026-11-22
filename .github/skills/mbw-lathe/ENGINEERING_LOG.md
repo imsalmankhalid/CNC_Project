@@ -17,21 +17,26 @@ Pushing to GitHub needs credentials that this machine did not have.
 
 | Item | Value | Notes |
 |---|---|---|
-| Z handwheel travel | `Z_HANDWHEEL = 20.0` mm/rev | **original** value |
-| X handwheel travel | `X_HANDWHEEL = 2.0` mm/rev | **original** value |
-| Encoder counts/rev | `X_ENC_CNT_PER_REV = Z_ENC_CNT_PER_REV = 2000` | **original**; real hardware looks like ~125 (X) / ~200 (Z) – see data |
-| Steps/mm override | `X_/Z_STEPS_PER_MM_CAL = None` | derive from pitch; hook exists, unused |
-| Z pitch / X pitch | 5.0 mm / 2.0 mm, 800 steps/rev | **assumed – real values look very different** |
+| Z handwheel travel | `Z_HANDWHEEL = 0.600 in` | target |
+| X handwheel travel | `X_HANDWHEEL = 0.100 in` | target |
+| Encoder counts/rev | `X = 125`, `Z = 200` | **measured** from `CALIB seg` (124–125 / 199–200) |
+| Steps/mm override | `X_STEPS_PER_MM_CAL = 193.0`, `Z_STEPS_PER_MM_CAL = 106.0` | **measured** 11-22 15:13 (X ±3 %, Z ±8 %); config's pitch assumptions (X 400, Z 160 steps/mm) were wrong |
+| Resulting jog | X 3.92 steps/count (490/rev), Z 8.08 steps/count (1615/rev) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
 | Jog sliders | X 1.0–15.0, Z 1.0–4.0, default 1.0 | persisted in `user_settings.json` |
 | Z jog pacing | `JOG_Z_MAX_RATE_SPS = 0` (off) | code kept; was on at 8000 sps in the reverted attempt |
 | Z reversal deadband | `0.0` | code kept |
 | Half-nut | active-low + inverted (engaged = switch open), Z+/Z- selector in UI | hardware-timed pulses on Pi 5 |
 | Debug | `DEBUG_HAL=True`, `DEBUG_STEP_LOG=False`, `CALIB_TRACE=True` | `DEBUG_HAL` adds timing jitter; turn off for normal use |
 
-**Open problem (2026-11-22):** Z motor vibrates / does not move when the Z
-encoder is touched after the temporary calibration (≈50 motor steps per encoder
-count sent as 25 kHz bursts). Calibration was reverted to original values;
-waiting for proper calibration data (see "How to collect calibration data").
+**Root cause found (2026-11-22):** the earlier Z vibration happened because the
+temporary calibration sent ~50 steps per encoder count as 25 kHz bursts and the
+Z motor **lost most of those steps** (3902 steps moved only 0.230 in = 668
+steps/mm, but 319 steps at a slow rate moved 0.12 in = ~106 steps/mm). Never
+derive steps/mm from a run where steps may have been dropped; keep jog step
+density low (now ~8 steps/count).
+**Awaiting:** machine verification of the new calibration (1 rev should read
+0.600 Z / 0.100 X on both the dial and the DRO). Z +/- differ ~12 % (backlash or
+lost steps?) – re-measure with `test/calibration_tool.py` motor test.
 
 ---
 
@@ -76,7 +81,19 @@ Targets: **Z 1 rev = 0.600 in, X 1 rev = 0.100 in.**
 | 11-22 14:21 | X 125, Z 125 (before changing Z) | X+ / X− | 0.0991 / −0.1000 | 0.208 / 0.211 | 124–125 |
 | | | Z+ / Z− | 0.9646 / −0.9599 | 0.230 / 0.236 | 198–200 |
 
+| 11-22 15:13 | **original** config (2000 cnt, 1.6 steps/cnt Z, 0.4 X), jog 1.0 | Z+ 1 rev | +0.0782 | 0.120 | +200, 319 steps |
+| | | Z− 1 rev | −0.0782 | 0.110 | −199, 317 steps |
+| | | Z+ 2 rev | +0.1575 | 0.260 | +400, 638 steps |
+| | | Z− 2 rev | −0.1575 | 0.230 | −400, 638 steps |
+| | | X+ 1 rev | +0.0048 | 0.010 | +125, 50 steps |
+| | | X+ 2 rev | +0.0097 | 0.020 | +250, 99 steps |
+| | | X− 1 rev | −0.0048 | 0.010 | −125, 50 steps |
+| | | X− 2 rev | −0.0097 | 0.020 | −250, 99 steps |
+
+(Dial resolution on X was 0.010 in ⇒ ±5 % on X; "2 rev" = two consecutive 1-rev turns without re-zeroing.)
+
 Conclusions so far (derived, **not yet verified with the calibration tool**):
+- **Superseded:** the 14:21 rows' implied Z steps/mm (≈661) was wrong – steps were being lost.
 - X encoder ≈ 125 counts/rev; Z encoder ≈ 199–200 counts/rev (Z DRO was 1.6× high at 125).
 - Real/DRO ≈ 2.0× on X and ≈ 0.24× on Z ⇒ implied real steps/mm ≈ **190** (X) and
   ≈ **661** (Z) versus the config's 400 and 160. Unclear whether the cause is the
@@ -87,6 +104,16 @@ Conclusions so far (derived, **not yet verified with the calibration tool**):
 ---
 
 ## Change history (newest first)
+
+### 2026-11-22 15:15 – Calibration from measured data (applied)
+- Input: operator dial readings + `CALIB seg` lines (see data table below).
+  Encoder: X 125, Z 200 counts/rev (consistent across all runs, 1 and 2 rev).
+  steps/mm = logged motor steps / dial travel: X 195–197 (earlier run 190) → **193**;
+  Z 97–114 (mean 106) → **106**.
+- Config: `X_/Z_ENC_CNT_PER_REV`, `X_/Z_HANDWHEEL` (0.1 / 0.6 in), `X_/Z_STEPS_PER_MM_CAL`.
+  Z pacing/deadband left off (step density is now only ~8/count).
+- Predicted (not yet verified): 1 rev → 0.100 in X, 0.600 in Z on dial and DRO.
+- Half-nut max feed now ≈ 2244 steps/s on Z (was 14000 in the failed attempt).
 
 ### 2026-11-22 – Calibration trace logging  *(this entry)*
 - Added `core/calib_log.py` (`CALIB config / seg / zero` lines), hooked into
