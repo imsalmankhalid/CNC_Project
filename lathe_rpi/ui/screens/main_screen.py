@@ -30,6 +30,7 @@ from ui.theme import (
 )
 import config as cfg
 from core.settings_store import load_jog_ratio, save_jog_ratio
+from core.calib_log import log_zero
 from core.state_manager import get_state
 
 if TYPE_CHECKING:
@@ -376,10 +377,12 @@ class MainScreen(QWidget):
 
     def _on_zero_x(self) -> None:
         st = self._state
+        log_zero(st, "x")
         st.mem_offset_x[st.active_mem_x] = st.mtr_pos_x
 
     def _on_zero_z(self) -> None:
         st = self._state
+        log_zero(st, "z")
         st.mem_offset_z[st.active_mem_z] = st.mtr_pos_z
 
     def _on_toggle_unit(self) -> None:

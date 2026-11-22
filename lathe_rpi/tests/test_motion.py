@@ -319,3 +319,28 @@ class TestZJogPacing:
         assert gaps[0] >= 0.8 / cfg.JOG_Z_START_RATE_SPS      # starts slow
         assert min(gaps) >= 0.7 / cfg.JOG_Z_MAX_RATE_SPS      # never above max
         assert sum(gaps[:5]) > 1.3 * sum(gaps[-5:])           # speeds up
+
+
+class TestCalibTrace:
+    def test_segment_and_zero_lines_are_logged(self, hw_state, monkeypatch, caplog):
+        import logging
+        from core.calib_log import CalibRecorder, log_zero
+        hw, state = hw_state
+        monkeypatch.setattr(cfg, "CALIB_TRACE", True)
+        monkeypatch.setattr(cfg, "CALIB_IDLE_S", 0.05)
+        monkeypatch.setattr(cfg, "CALIB_TRACE_FILE", "/tmp/_calib_test_trace.log")
+        rec = CalibRecorder(hw, state)
+        mc = MotionController(hw)
+        mc._x_enc_old = 0
+        with caplog.at_level(logging.INFO, logger="calib"):
+            rec.tick()
+            for _ in range(20):
+                hw.simulate_x_encoder(1)
+                mc._process_x_handwheel()
+                rec.tick()
+            time.sleep(0.1)
+            rec.tick()
+            log_zero(state, "x")
+        text = "\n".join(r.getMessage() for r in caplog.records)
+        assert "CALIB seg axis=X dir=+ d_enc=+20" in text
+        assert "CALIB zero axis=X" in text

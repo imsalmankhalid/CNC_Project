@@ -1,0 +1,166 @@
+# MbW Lathe – Engineering Log (bookkeeping)
+
+**Purpose:** a running record of every behavioural / calibration change made to
+`lathe_rpi/`, so a new chat (human or agent) knows what was done, why, what the
+current state is, and what is still unverified.
+**Rule:** append a new entry (newest at the TOP of "Change history") for every
+change to calibration, motion, half-nut, HAL timing, or settings. Never delete
+old entries; mark them *reverted* instead. Record real measurements in the
+"Calibration data" section exactly as the operator reported them.
+
+Git branch: `cnc_lathe` (backup of the pre-revert state: `cnc_lathe_backup`).
+Pushing to GitHub needs credentials that this machine did not have.
+
+---
+
+## Current state (keep this section up to date)
+
+| Item | Value | Notes |
+|---|---|---|
+| Z handwheel travel | `Z_HANDWHEEL = 20.0` mm/rev | **original** value |
+| X handwheel travel | `X_HANDWHEEL = 2.0` mm/rev | **original** value |
+| Encoder counts/rev | `X_ENC_CNT_PER_REV = Z_ENC_CNT_PER_REV = 2000` | **original**; real hardware looks like ~125 (X) / ~200 (Z) – see data |
+| Steps/mm override | `X_/Z_STEPS_PER_MM_CAL = None` | derive from pitch; hook exists, unused |
+| Z pitch / X pitch | 5.0 mm / 2.0 mm, 800 steps/rev | **assumed – real values look very different** |
+| Jog sliders | X 1.0–15.0, Z 1.0–4.0, default 1.0 | persisted in `user_settings.json` |
+| Z jog pacing | `JOG_Z_MAX_RATE_SPS = 0` (off) | code kept; was on at 8000 sps in the reverted attempt |
+| Z reversal deadband | `0.0` | code kept |
+| Half-nut | active-low + inverted (engaged = switch open), Z+/Z- selector in UI | hardware-timed pulses on Pi 5 |
+| Debug | `DEBUG_HAL=True`, `DEBUG_STEP_LOG=False`, `CALIB_TRACE=True` | `DEBUG_HAL` adds timing jitter; turn off for normal use |
+
+**Open problem (2026-11-22):** Z motor vibrates / does not move when the Z
+encoder is touched after the temporary calibration (≈50 motor steps per encoder
+count sent as 25 kHz bursts). Calibration was reverted to original values;
+waiting for proper calibration data (see "How to collect calibration data").
+
+---
+
+## How to collect calibration data (operator procedure)
+
+1. Run the app normally (`python main.py`). Calibration trace is on by default.
+2. Press **ZERO X** (or **ZERO Z**). Put a dial indicator on the slide, zero it.
+3. Turn that handwheel **exactly 1 revolution** one direction, stop, wait ~1 s.
+4. Write down: the dial reading (real movement) and the DRO value shown on the UI.
+5. Press ZERO again, repeat for the other direction, then the other axis.
+6. Tell the agent the readings + approximate time of each run. The agent reads
+   `logs/calib_trace.log` (or `grep CALIB logs/lathe.log`):
+   - `CALIB config` – all calibration constants at start-up.
+   - `CALIB seg axis=X dir=+ d_enc=… revs_by_enc=… d_steps=… steps_per_enc=…
+     dro_shown=… dro_moved_mm=…` – one line per movement.
+   - `CALIB zero axis=X dro_before=…` – each ZERO press.
+7. For a full guided session use `python test/calibration_tool.py` (app closed);
+   it writes `logs/calibration_<time>.log`; `--summarize <file>` prints results
+   and suggested `config.py` values.
+
+How the numbers relate:
+`motor_steps = enc_counts × (jog ratio) / COUNT_ADJ_INV`, where
+`COUNT_ADJ_INV = 1 / ((HANDWHEEL/ENC_CNT_PER_REV) / (PITCH/MTR_CNT_PER_REV))`;
+the DRO = `motor_steps × PITCH / MTR_CNT_PER_REV`. So **encoder counts per rev**
+(`revs_by_enc` should be 1.000 for one turn) and **real mm per motor step**
+(`PITCH/MTR_CNT_PER_REV`, override with `*_STEPS_PER_MM_CAL`) are the two numbers
+to calibrate. Real travel per handwheel rev is set by `*_HANDWHEEL`.
+
+---
+
+## Calibration data (operator measurements – append, never overwrite)
+
+Targets: **Z 1 rev = 0.600 in, X 1 rev = 0.100 in.**
+
+| Date | Config at the time | Axis/dir | UI DRO per rev | Dial (real) per rev | Encoder counts (from log) |
+|---|---|---|---|---|---|
+| 11-22 13:05 | X 125 cnt/rev, jog X=8.0 | X− / X+ | −0.0499 / +0.0499 | – | −125 / +124 |
+| 11-22 13:31 | X 125, Z 125, 1×, HANDWHEEL 0.1/0.6 in | X+ | 0.0992 | 0.193 | ~125 |
+| | | X− | 0.0999 | 0.210 | ~125 |
+| | | Z+ | 0.9550 | 0.206 | ~199 |
+| | | Z− | 0.9550 | 0.223 | ~199 |
+| 11-22 14:21 | X 125, Z 125 (before changing Z) | X+ / X− | 0.0991 / −0.1000 | 0.208 / 0.211 | 124–125 |
+| | | Z+ / Z− | 0.9646 / −0.9599 | 0.230 / 0.236 | 198–200 |
+
+Conclusions so far (derived, **not yet verified with the calibration tool**):
+- X encoder ≈ 125 counts/rev; Z encoder ≈ 199–200 counts/rev (Z DRO was 1.6× high at 125).
+- Real/DRO ≈ 2.0× on X and ≈ 0.24× on Z ⇒ implied real steps/mm ≈ **190** (X) and
+  ≈ **661** (Z) versus the config's 400 and 160. Unclear whether the cause is the
+  ClearPath motor step setting, pulley/screw ratio, or both – needs
+  `test/calibration_tool.py` open-loop motor test.
+- + vs − differ by ~0.017 in on both axes (possible backlash).
+
+---
+
+## Change history (newest first)
+
+### 2026-11-22 – Calibration trace logging  *(this entry)*
+- Added `core/calib_log.py` (`CALIB config / seg / zero` lines), hooked into
+  `MotionController` (per-loop tick) and the ZERO X/Z handlers in
+  `ui/screens/main_screen.py`. Config: `CALIB_TRACE`, `CALIB_TRACE_FILE`
+  (`logs/calib_trace.log`), `CALIB_IDLE_S`. Tests: `TestCalibTrace`.
+- Added this log and agent instructions (`SKILL.md`, `.github/copilot-instructions.md`).
+
+### 2026-11-22 – REVERTED temporary calibration (commit `ac96f81`)
+- Reason: after the temporary values Z vibrated and did not move.
+- Restored: `Z_HANDWHEEL=20`, `X_HANDWHEEL=2`, both `ENC_CNT_PER_REV=2000`,
+  `*_STEPS_PER_MM_CAL=None`, Z pacing off, Z deadband 0, `JOG_MIN_BACKLOG_COUNTS=0`.
+  Deleted `user_settings.json`. Code kept; tests now follow the config.
+- The reverted values live in branch `cnc_lathe_backup` (`Z_ENC=200`,
+  `X_ENC=125`, `Z_STEPS_PER_MM_CAL=660.7`, `X_STEPS_PER_MM_CAL=190.1`,
+  `Z_HANDWHEEL=0.600 in`, `X_HANDWHEEL=0.100 in`).
+
+### 2026-11-22 – Z jog pacing attempt (reverted values, code kept)
+- Added `_pace_z_step` ramp (`JOG_Z_START_RATE_SPS/MAX/ACCEL`, `JOG_PACE_RESTART_S`).
+  Bug fixed during testing: ramp did not accelerate (measured dt before the wait).
+- Did **not** fix the vibration on hardware (user report).
+
+### 2026-11-22 – Temporary measurement-based calibration (reverted)
+- Set encoder counts from the log (X 125, Z 200) and steps/mm from dial readings
+  (X 190.1, Z 660.7). Verified arithmetic only; Z then buzzed (≈50 steps/count).
+
+### 2026-11-22 – Guided calibration tool
+- `test/calibration_tool.py`: step-by-step console tool (handwheel / motor /
+  backlash tests, dial-indicator answers, writes `logs/calibration_*.log`,
+  prints suggested config). Rewritten for non-software users; console debug
+  logging is suppressed while it runs. **NOTE:** the file was repeatedly found
+  deleted from the working folder by something outside the agent; restore with
+  `git checkout -- lathe_rpi/test/calibration_tool.py`.
+- Added `X_/Z_STEPS_PER_MM_CAL` hooks in `config.py`.
+
+### 2026-11-22 – Calibration attempt #1 (partly superseded)
+- `Z_HANDWHEEL=0.600 in`, `X_HANDWHEEL=0.100 in`; X/Z encoder counts set to 125;
+  jog defaults 1.0. Finding: X DRO ≈ right, real motion 2× – so the DRO/real
+  mismatch is in motor-step → mm, not the encoder.
+
+### 2026-11-22 – Half-nut direction selector
+- Z+/Z- toggle in UI (`state.halfnut_dir`); per-direction limit and Z-stop;
+  `z_train_queue(count, period_us, forward)` in HAL.
+
+### 2026-11-22 – Half-nut buzzing at high feed → hardware-timed pulses
+- Python-timed steps were disturbed by GIL stalls. Pi 5 HAL now queues pulses
+  with `lgpio.tx_pulse` (look-ahead 8 ms); software path kept for mock/pigpio.
+- Half-nut engaged/released flipped (`HALFNUT_INVERT=True`); feed only arms
+  after the lever has been seen released. Labels made white / larger.
+
+### 2026-11-21 – Half-nut feed
+- Fixed feed delay formula (delay was 0: ran flat out regardless of pot).
+- Ramped start, single steps, DRO updates during feed.
+- Switch wiring: `HALFNUT_ACTIVE_LOW` (switch to GND). Half-nut indicator tile in UI.
+- Limit tiles enlarged/filled. X+ limit seen HIGH on GPIO8 = real hardware
+  (open/missing wire), not software.
+
+### 2026-11-21 – Handwheel jog speed
+- Pot only controls feed rate (half-nut / profile / radius), **not** handwheel jog.
+- Added per-axis jog ratio sliders (JOG X / JOG Z), persisted in
+  `user_settings.json` (`core/settings_store.py`); separate X/Z limits because Z
+  needs ~4× more steps per count.
+- Step generator was the real speed limit (`time.sleep` ≈110 µs): now busy-wait
+  pulses (`STEP_PULSE_US/STEP_GAP_US`), DIR only on change, step logging off,
+  backlog cap `JOG_MAX_BACKLOG_STEPS` so the motor stops when the wheel stops.
+
+---
+
+## Gotchas for agents
+
+- Repo files use **CRLF** line endings; preserve them (a Python rewrite that
+  writes LF produces a huge diff).
+- Tests: `cd lathe_rpi && QT_QPA_PLATFORM=offscreen env/bin/python -m pytest tests -q`
+  (use the `env/` venv). Two tests used to fail only because `LIMITS_ENABLED=False`
+  was set for the bench; currently all pass.
+- Pi 5 GPIO tests: never drive motor pins; use spare pins (GPIO 18/15) for timing experiments.
+- Debug logging (`DEBUG_HAL=True`) floods the console/log and adds jitter.

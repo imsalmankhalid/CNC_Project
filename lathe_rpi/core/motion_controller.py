@@ -33,6 +33,7 @@ import logging
 from typing import TYPE_CHECKING
 
 import config as cfg
+from .calib_log import CalibRecorder, log_config
 from .state_manager import get_state
 
 if TYPE_CHECKING:
@@ -73,6 +74,7 @@ class MotionController:
         self._z_enc_old: int = 0
         self._z_enc_buf: float = 0.0
         self._z_last_dir: int = 0   # last direction the motor moved (anti-dither)
+        self._calib = CalibRecorder(hw, self._state)
         self._z_rate: float = 0.0   # current paced jog step rate (steps/s)
         self._z_last_t: float = 0.0   # when the last paced step was issued
 
@@ -101,6 +103,7 @@ class MotionController:
         self._z_enc_old = self._hw.get_z_encoder()
         self._x_enc_old = self._hw.get_x_encoder()
         self._running = True
+        log_config()
         self._thread = threading.Thread(
             target=self._motion_loop, name="MotionControl", daemon=True
         )
@@ -132,6 +135,7 @@ class MotionController:
                 self._process_x_handwheel()
 
             self._check_limits()
+            self._calib.tick()
 
             elapsed = self._hw.micros() - t_start
             remaining = self.POLL_US - elapsed

@@ -7,6 +7,16 @@ user-invocable: true
 
 # MbW Lathe Control System
 
+## FIRST: read and maintain the engineering log (mandatory)
+Before changing anything about calibration, motion, half-nut, HAL timing or
+settings, **read [ENGINEERING_LOG.md](ENGINEERING_LOG.md)** (same folder). It is
+the project's bookkeeping record: current config state, operator calibration
+measurements, what was tried/reverted, and open problems.
+After EVERY such change (including reverts) **append an entry** at the top of its
+"Change history", update the "Current state" table, and add any new operator
+measurements to "Calibration data" verbatim. Mark superseded work *reverted*, never delete it.
+Calibration trace lines (`CALIB ...`) are in `lathe_rpi/logs/calib_trace.log`.
+
 ## What It Is
 Machine-by-Wire (MbW) lathe controller that converts a conventional manual lathe into a servo-assisted CNC-style machine. Handwheel input is amplified by Teknic ClearPath servo motors — the operator feels the handwheel, but the servo does the mechanical work.
 

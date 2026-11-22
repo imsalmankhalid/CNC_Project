@@ -217,6 +217,14 @@ DEBUG_HAL       = True
 # so leave False unless you are debugging individual steps.
 DEBUG_STEP_LOG  = False
 
+# ── Calibration trace (core/calib_log.py) ───────────────────────────────────
+# One "CALIB seg ..." line per handwheel movement (encoder counts, motor steps,
+# what the DRO shows) plus "CALIB zero ..." when ZERO X/Z is pressed.  Written
+# to the normal log AND to its own file so debug noise can't bury it.
+CALIB_TRACE      = True
+CALIB_TRACE_FILE = "logs/calib_trace.log"
+CALIB_IDLE_S     = 1.0     # no encoder change for this long = movement finished
+
 # ── Logging ─────────────────────────────────────────────────────────────────
 # Diagnostic logs can be sent to the terminal (console) and/or a rotating log
 # file for later analysis.  Configure both independently here.

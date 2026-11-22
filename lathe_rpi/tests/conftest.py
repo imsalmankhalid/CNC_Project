@@ -41,3 +41,4 @@ def hw_state(hw, state):
 def isolated_user_settings(tmp_path, monkeypatch):
     """Keep tests from reading/writing the real user_settings.json."""
     monkeypatch.setattr(cfg, "USER_SETTINGS_FILE", str(tmp_path / "user_settings.json"))
+    monkeypatch.setattr(cfg, "CALIB_TRACE", False)   # keep logs/calib_trace.log clean
