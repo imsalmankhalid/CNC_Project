@@ -205,7 +205,7 @@ class TestJogRatio:
         hw.simulate_z_encoder(100_000)  # huge burst of encoder counts
         mc._process_z_handwheel()
         z_adj = cfg.Z_COUNT_ADJ_INV / cfg.JOG_RATIO_MAX
-        assert abs(hw.z_steps_issued) <= cfg.JOG_MAX_BACKLOG_COUNTS / z_adj + 1
+        assert abs(hw.z_steps_issued) <= cfg.JOG_MAX_BACKLOG_REVS * cfg.Z_ENC_CNT_PER_REV / z_adj + 1
 
     def test_single_count_is_not_truncated_by_backlog_cap(self, hw_state):
         """Z needs ~50 motor steps per encoder count; none may be dropped."""
@@ -385,7 +385,7 @@ class TestSmoothZJog:
         time.sleep(0.2)
         for _ in range(50):
             mc._process_z_handwheel()
-        assert state.mtr_pos_z <= cfg.JOG_MAX_BACKLOG_COUNTS / cfg.Z_COUNT_ADJ_INV + 1
+        assert state.mtr_pos_z <= cfg.JOG_MAX_BACKLOG_REVS * cfg.Z_ENC_CNT_PER_REV / cfg.Z_COUNT_ADJ_INV + 1
         before = len(thw.segs)
         state.halfnut_feeding = True
         hw.simulate_z_encoder(50)
@@ -409,3 +409,22 @@ class TestXZParity:
     def test_feed_and_jog_stay_within_step_rate_limit(self):
         feed_sps = cfg.FEED_RATE_MAX_MM / cfg.Z_PITCH * cfg.Z_MTR_CNT_PER_REV / 60.0
         assert feed_sps <= cfg.MAX_STEP_RATE_SPS + 1
+
+
+class TestNoStepLossOnFastTurn:
+    """A whole handwheel turn made quickly must still move exactly one turn."""
+
+    def test_z_one_fast_turn_is_exact(self, hw_state):
+        hw, state = hw_state
+        state.jog_ratio_z = 1.0
+        thw = _TrainHw(hw)
+        mc = MotionController(thw)
+        mc._z_enc_old = hw.get_z_encoder()
+        hw.simulate_z_encoder(cfg.Z_ENC_CNT_PER_REV)       # 1 turn at once
+        for _ in range(3000):
+            mc._process_z_handwheel()
+            time.sleep(0.0003)
+            if sum(c for c, *_ in thw.segs) >= cfg.Z_ENC_CNT_PER_REV / cfg.Z_COUNT_ADJ_INV - 1:
+                break
+        assert state.mtr_pos_z == pytest.approx(cfg.Z_ENC_CNT_PER_REV / cfg.Z_COUNT_ADJ_INV, abs=2)
+        assert abs(state.z_display_mm()) == pytest.approx(cfg.Z_HANDWHEEL, rel=0.01)

@@ -11,6 +11,7 @@ the numbers you read from the dial indicator.
            python test/calibration_tool.py              # both axes (about 30 min)
            python test/calibration_tool.py --axis x     # only X
            python test/calibration_tool.py --axis z     # only Z
+           python test/calibration_tool.py --axis z --rate-test   # speed test
 
     3. Follow the screens.  Everything is saved to
            logs/calibration_<date_time>.log
@@ -282,6 +283,35 @@ class Axis:
                 pass
 
 
+def move_pulse_train(ax: "Axis", steps: int, rate_sps: float,
+                     accel: float = 20000.0) -> None:
+    """Z only: move exactly *steps* with the SAME hardware-timed pulse path the
+    jog and half-nut use (10 ms segments, trapezoid speed profile)."""
+    hw = ax.hw
+    forward = steps > 0
+    left, rate, seg = abs(steps), 0.0, 0.010
+    sched_end = time.perf_counter()
+    while left > 0:
+        now = time.perf_counter()
+        if sched_end - now > 0.025 or hw.z_train_room() <= 0:
+            time.sleep(0.001)
+            continue
+        brake = (rate * rate) / (2.0 * accel)          # steps needed to stop
+        if left <= brake + 1:
+            rate = max(200.0, rate - accel * seg)
+        else:
+            rate = min(rate_sps, max(200.0, rate + accel * seg))
+        count = min(left, max(1, round(rate * seg)))
+        period_us = max(40, round(1e6 / rate))
+        if not hw.z_train_queue(count, period_us, forward):
+            time.sleep(0.001)
+            continue
+        sched_end = max(sched_end, now) + count * period_us * 1e-6
+        left -= count
+    while hw.z_train_busy():
+        time.sleep(0.002)
+
+
 def config_snapshot() -> dict:
     keys = [
         "Z_MTR_PULLEY", "Z_SCR_PULLEY", "Z_SCR_PITCH", "Z_HANDWHEEL",
@@ -289,7 +319,7 @@ def config_snapshot() -> dict:
         "Z_COUNT_ADJ_INV", "X_MTR_PULLEY", "X_SCR_PULLEY", "X_SCR_PITCH",
         "X_HANDWHEEL", "X_ENC_CNT_PER_REV", "X_MTR_CNT_PER_REV",
         "X_STEPS_PER_MM_CAL", "X_PITCH", "X_COUNT_ADJ_INV", "STEP_PULSE_US",
-        "STEP_GAP_US", "JOG_MAX_BACKLOG_COUNTS", "GPIO_X_ENC_A", "GPIO_X_ENC_B",
+        "STEP_GAP_US", "JOG_MAX_BACKLOG_REVS", "GPIO_X_ENC_A", "GPIO_X_ENC_B",
         "GPIO_Z_ENC_A", "GPIO_Z_ENC_B",
     ]
     return {k: getattr(cfg, k, None) for k in keys}
@@ -470,6 +500,59 @@ def test_backlash(ses: Session, ax: Axis, prog: Progress, units: str, steps: int
         say(ses, _c("1;32", " Saved.  Thank you!"))
 
 
+def test_rate(ses: Session, ax: Axis, prog: Progress, units: str,
+              steps: int, preload: int) -> None:
+    """Same number of steps at different speeds / pulse paths."""
+    runs = [("software", 300), ("software", 1500)]
+    if ax.key == "z" and getattr(ax.hw, "supports_z_pulse_train", False):
+        runs += [("pulse-train", 300), ("pulse-train", 1000),
+                 ("pulse-train", 3000), ("pulse-train", 8000)]
+    direction = 1
+    for path, rate in runs:
+        d = "+" if direction > 0 else "-"
+        banner(ses, f"{prog.next()}   {ax.name} AXIS   Speed test: {steps} steps "
+                    f"at {rate} steps/second",
+               f"Computer moves the {ax.slide} by itself ('{d}' direction)  -  "
+               "DO NOT TOUCH the handwheel")
+        say(ses, " WHY: the same number of steps should always move the slide the "
+                 "same distance.\n If the distance changes with speed, the drive "
+                 "is losing or adding steps.")
+        todo(ses, "GET READY (do these now):", [
+            *dial_setup_steps(ax, units),
+            f"Make sure the {ax.slide} has about 25 mm (1 inch) of free travel in "
+            f"the '{d}' direction.",
+            "Keep your hands and tools clear of the moving parts.",
+            "WATCH and LISTEN to the motor while it moves (vibration / buzzing).",
+        ])
+        press_enter(ses, "Area is clear - start the small take-up move")
+        ax.move_steps(direction * preload, 800)
+        say(ses, " Take-up move done.  Now set the dial indicator needle to ZERO.")
+        press_enter(ses, "Dial is at ZERO - start the MAIN move")
+        say(ses, _c("1;35", f" MOVING {steps} steps at {rate} steps/s... "
+                            f"(about {steps / rate + 1:.0f} s, don't touch)"))
+        if path == "pulse-train":
+            move_pulse_train(ax, direction * steps, rate)
+        else:
+            ax.move_steps(direction * steps, rate)
+        say(ses, " Finished moving.")
+        say(ses, "")
+        try:
+            vib = confirm(ses, "Did the motor vibrate, buzz or shake during that "
+                               "move?", default_yes=False)
+            actual = ask_dial(
+                ses, f"LOOK at the dial indicator.  How far did the {ax.slide} "
+                     "move from ZERO?", units, expect_mm=None)
+        except Skip:
+            say(ses, " Step skipped.")
+            direction = -direction
+            continue
+        ses.data("rate", axis=ax.key, path=path, rate_sps=rate, steps=steps,
+                 direction=d, actual_mm=actual, steps_per_mm=steps / actual,
+                 vibrated=vib)
+        say(ses, _c("1;32", " Saved.  Thank you!"))
+        direction = -direction
+
+
 # ── Analysis ─────────────────────────────────────────────────────────────────
 
 def _mean(xs):
@@ -485,7 +568,8 @@ def summarize(records: list[dict], units: str = "in") -> list[str]:
         hw = [r for r in records if r["kind"] == "handwheel" and r["axis"] == key]
         mt = [r for r in records if r["kind"] == "motor" and r["axis"] == key]
         bl = [r for r in records if r["kind"] == "backlash" and r["axis"] == key]
-        if not (hw or mt or bl):
+        rt0 = [r for r in records if r["kind"] == "rate" and r["axis"] == key]
+        if not (hw or mt or bl or rt0):
             continue
         out.append(f"\n----- {K} AXIS -----")
         pitch = snap.get(f"{K}_PITCH")
@@ -545,6 +629,26 @@ def summarize(records: list[dict], units: str = "in") -> list[str]:
             out.append(f"Backlash: {bl_mm / MM_PER_IN:.4f} in ({bl_mm:.3f} mm"
                        + (f", ~{bl_steps:.0f} steps)" if bl_steps else ")"))
 
+        rt = [r for r in records if r["kind"] == "rate" and r["axis"] == key]
+        if rt:
+            out.append("Speed test (same steps, different speed):")
+            for r in rt:
+                out.append(f"  {r['path']:11s} {r['rate_sps']:5.0f} steps/s "
+                           f"{r['direction']}: {r['steps_per_mm']:7.1f} steps/mm"
+                           + ("   VIBRATED" if r["vibrated"] else ""))
+            vals = [r["steps_per_mm"] for r in rt]
+            spread = (max(vals) - min(vals)) / _mean(vals) * 100
+            if spread > 10:
+                out.append(f"  >> Distance per step changes {spread:.0f}% with "
+                           "speed/path: the drive is losing or adding steps. "
+                           "This is NOT a calibration problem - fix the pulse "
+                           "signal / drive settings first.")
+            else:
+                out.append(f"  >> Consistent within {spread:.0f}%: a single "
+                           f"calibration value is valid ({_mean(vals):.1f} steps/mm).")
+            if not spmm_motor:
+                spmm_motor = _mean(vals)
+                spmm = spmm_motor
         out.append("Suggested config.py lines:")
         if spmm:
             out.append(f"  {K}_STEPS_PER_MM_CAL = {spmm:.3f}")
@@ -618,6 +722,8 @@ def main(argv=None) -> None:
                     help="handwheel repeats per direction (default 2)")
     ap.add_argument("--rate", type=float, default=1500.0,
                     help="motor test speed in steps/second (default 1500)")
+    ap.add_argument("--rate-test", action="store_true",
+                    help="only run the speed test (same steps at different speeds)")
     ap.add_argument("--summarize", metavar="LOGFILE",
                     help="print the results of an existing calibration log")
     args = ap.parse_args(argv)
@@ -644,8 +750,12 @@ def main(argv=None) -> None:
     from core.state_manager import get_state
 
     axes = ("x", "z") if args.axis == "both" else (args.axis,)
-    per_axis = 2 * args.trials + 2 + 2
-    prog = Progress(per_axis * len(axes))
+    if args.rate_test:
+        per_axis = 6 if "z" in axes and args.axis != "x" else 2
+        prog = Progress(per_axis * len(axes) if args.axis == "both" else per_axis)
+    else:
+        per_axis = 2 * args.trials + 2 + 2
+        prog = Progress(per_axis * len(axes))
 
     hw = create_hardware()
     state = get_state()
@@ -661,6 +771,10 @@ def main(argv=None) -> None:
             say(ses, f" Today's settings: {ax.enc_per_rev} encoder counts per "
                      f"turn, {ax.steps_per_mm:.2f} motor steps per mm.")
             say(ses, f" Each step below is numbered ({prog.total} in total).")
+            if args.rate_test:
+                rate_steps = 3000 if key == "z" else 1000
+                test_rate(ses, ax, prog, args.units, rate_steps, 400)
+                continue
             mc.start()
             try:
                 test_handwheel(ses, ax, prog, args.units, args.revs, args.trials)

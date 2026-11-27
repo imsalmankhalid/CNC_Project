@@ -16,7 +16,7 @@ Z_MTR_CNT_PER_REV = 800      # motor steps / rev = ClearPath StepsPerRev (MSP)
 Z_MAX_TRAVEL_MM   = 1000     # maximum travel range (mm)
 # Measured motor steps per mm of REAL carriage travel (from test/calibration_tool.py).
 # None = derive from the screw pitch / pulley ratio above.
-Z_STEPS_PER_MM_CAL = 665.4   # measured: 1 handwheel rev (10,141 steps) = 0.600 in
+Z_STEPS_PER_MM_CAL = 256.0   # PROVISIONAL 11-27 13:15: mean of 3 clean slow turns (322, 286, 261; +-10% run-to-run); see ENGINEERING_LOG
 
 # ── X-Axis mechanics ────────────────────────────────────────────────────────
 X_MTR_PULLEY      = 24
@@ -42,13 +42,13 @@ JOG_RATIO_MIN        = 1.0   # 1.0 = calibrated travel per handwheel turn
 JOG_RATIO_MAX        = 4.0
 JOG_RATIO_DEFAULT    = 1.0
 JOG_RATIO_STEP       = 0.5   # slider resolution
-# Max handwheel counts the motor may fall behind; the excess is dropped, so the
-# motor stops soon after you stop turning.
-JOG_MAX_BACKLOG_COUNTS = 15
+# Max handwheel turns the motor may fall behind.  Steps are never dropped below
+# this, so position stays exact; the excess beyond it is dropped.
+JOG_MAX_BACKLOG_REVS = 1.0
 # Z only (many motor steps per encoder count -> pulses are hardware-timed):
 JOG_SMOOTH_S         = 0.10  # catch-up time constant (s): larger = smoother, more lag
-MAX_STEP_RATE_SPS    = 10000 # never exceed this step rate (ClearPath VelLim is 13,333)
-STEP_ACCEL_SPS2      = 30000 # step-rate acceleration limit (ClearPath AccLim is 66,667)
+MAX_STEP_RATE_SPS    = 8000  # never exceed this step rate (ClearPath VelLim is 13,333)
+STEP_ACCEL_SPS2      = 20000 # step-rate acceleration limit (ClearPath AccLim is 66,667)
 # Where operator settings (the jog slider values) are saved between runs.
 # Relative paths are relative to the project dir.
 USER_SETTINGS_FILE = "user_settings.json"

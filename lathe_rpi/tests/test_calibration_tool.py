@@ -50,3 +50,53 @@ class TestSummarize:
     def test_axis_without_data_is_skipped(self):
         text = "\n".join(ct.summarize(self._records()))
         assert "Z AXIS" not in text
+
+
+class _FakeTrainHw:
+    supports_z_pulse_train = True
+
+    def __init__(self):
+        self.pulses = 0
+        self.dirs = set()
+        self.end = 0.0
+
+    def z_train_room(self):
+        return 10
+
+    def z_train_busy(self):
+        import time
+        return time.perf_counter() < self.end
+
+    def z_train_queue(self, count, period_us, forward=True):
+        import time
+        self.pulses += count
+        self.dirs.add(forward)
+        self.end = max(self.end, time.perf_counter()) + count * period_us * 1e-6
+        return True
+
+
+class TestRateTest:
+    def test_pulse_train_move_sends_exact_steps_and_never_exceeds_rate(self):
+        hw = _FakeTrainHw()
+        ax = type("A", (), {"hw": hw})()
+        ct.move_pulse_train(ax, -1234, 4000)
+        assert hw.pulses == 1234 and hw.dirs == {False}
+
+    def _records(self, spread):
+        rec = [{"kind": "config", "values": {"Z_PITCH": 1.8, "Z_MTR_CNT_PER_REV": 800,
+                                              "Z_HANDWHEEL": 15.24}}]
+        for i, rate in enumerate((300, 1000, 3000)):
+            rec.append({"kind": "rate", "axis": "z", "path": "pulse-train",
+                        "rate_sps": rate, "steps": 3000, "direction": "+",
+                        "actual_mm": 9.0 * (1 + spread * i), "steps_per_mm": 0,
+                        "vibrated": i == 2})
+            rec[-1]["steps_per_mm"] = 3000 / rec[-1]["actual_mm"]
+        return rec
+
+    def test_flags_speed_dependent_distance(self):
+        text = "\n".join(ct.summarize(self._records(0.5)))
+        assert "losing or adding steps" in text and "VIBRATED" in text
+
+    def test_accepts_consistent_distance(self):
+        text = "\n".join(ct.summarize(self._records(0.01)))
+        assert "single calibration value is valid" in text

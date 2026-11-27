@@ -194,7 +194,7 @@ class MotionController:
 
         # Encoder counts per motor step, scaled by the operator's jog ratio.
         adj = getattr(cfg, f"{name}_COUNT_ADJ_INV") / self._jog_ratio(ax)
-        cap = cfg.JOG_MAX_BACKLOG_COUNTS
+        cap = cfg.JOG_MAX_BACKLOG_REVS * getattr(cfg, f"{name}_ENC_CNT_PER_REV")
 
         while abs(buf) >= adj:
             buf = max(-cap, min(cap, buf))        # motor never owes > cap counts
@@ -248,7 +248,7 @@ class MotionController:
         spc = self._jog_ratio("z") / cfg.Z_COUNT_ADJ_INV      # steps per count
         self._zs_target += d_enc * spc
         owed = self._zs_target - self._zs_cmd
-        cap = cfg.JOG_MAX_BACKLOG_COUNTS * spc
+        cap = cfg.JOG_MAX_BACKLOG_REVS * cfg.Z_ENC_CNT_PER_REV * spc
         if abs(owed) > cap:               # turning faster than the motor can go
             self._zs_target = self._zs_cmd + (cap if owed > 0 else -cap)
             owed = self._zs_target - self._zs_cmd

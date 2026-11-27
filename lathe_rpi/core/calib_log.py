@@ -82,7 +82,7 @@ def log_config() -> None:
                 "X_STEPS_PER_MM_CAL", "X_COUNT_ADJ_INV",
                 "Z_ENC_CNT_PER_REV", "Z_HANDWHEEL", "Z_PITCH", "Z_MTR_CNT_PER_REV",
                 "Z_STEPS_PER_MM_CAL", "Z_COUNT_ADJ_INV",
-                "JOG_RATIO_MIN", "JOG_RATIO_MAX", "JOG_MAX_BACKLOG_COUNTS", "JOG_SMOOTH_S",
+                "JOG_RATIO_MIN", "JOG_RATIO_MAX", "JOG_MAX_BACKLOG_REVS", "JOG_SMOOTH_S",
                 "MAX_STEP_RATE_SPS", "STEP_ACCEL_SPS2", "FEED_RATE_MAX_MM",
                 "STEP_PULSE_US", "STEP_GAP_US"):
         parts.append(f"{key}={getattr(cfg, key, None)}")

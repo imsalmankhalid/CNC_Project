@@ -20,11 +20,11 @@ Pushing to GitHub needs credentials that this machine did not have.
 | Z handwheel travel | `Z_HANDWHEEL = 0.600 in` | target |
 | X handwheel travel | `X_HANDWHEEL = 0.100 in` | target |
 | Encoder counts/rev | `X = 125`, `Z = 200` | **measured** from `CALIB seg` (124–125 / 199–200) |
-| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 665.4` | X from 11-22 15:24 data. Z tuned 11-22 15:56 (real 0.619 vs DRO 0.5969 at 690); **Z− not yet verified**. (11-27: operator accidentally edited it to 220.4; reverted.) |
-| Resulting jog | X 3.72 steps/count (466/rev), Z 50.7 steps/count (10,141/rev) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
+| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 290.0` | X verified 11-25. **Z PROVISIONAL**: mean of 3 clean slow turns (322, 286, 261 – ±10 % run-to-run, so Z cannot be better than ~±10 % until the vibration/step-loss is fixed) |
+| Resulting jog | X 3.7 steps/count (466/rev), Z 22.1 steps/count (4,419/rev) | slow-turn calibration |
 | Jog sliders | X and Z **same**: `JOG_RATIO_MIN/MAX/DEFAULT = 1.0 / 4.0 / 1.0` | persisted in `user_settings.json` |
 | Motor | **both axes 800 steps/rev** (`X_/Z_MTR_CNT_PER_REV = 800`, ClearPath StepsPerRev) | Z drive MSP limits: 13,333 sps, 66,667 sps², 50-step tracking (see MSP section) |
-| Jog algorithm | X and Z share `_jog_axis` (whole steps per count, backlog `JOG_MAX_BACKLOG_COUNTS = 15`). Z on Pi 5 uses hardware-timed `_jog_z_hardware`: rate = owed / `JOG_SMOOTH_S` (0.10 s), ≤ `MAX_STEP_RATE_SPS` (10,000), ≤ `STEP_ACCEL_SPS2` (30,000) | X unchanged in behaviour |
+| Jog algorithm | X and Z share `_jog_axis` (whole steps per count, backlog `JOG_MAX_BACKLOG_REVS = 1.0` handwheel turn = no step loss). Z on Pi 5: hardware-timed `_jog_z_hardware`, rate = owed / `JOG_SMOOTH_S` (0.10 s), ≤ `MAX_STEP_RATE_SPS` (8,000), ≤ `STEP_ACCEL_SPS2` (20,000) | |
 | Z reversal deadband | `0.0` | code kept |
 | Half-nut | active-low + inverted (engaged = switch open), Z+/Z- selector in UI | hardware-timed pulses on Pi 5 |
 | Debug | `DEBUG_HAL=True`, `DEBUG_STEP_LOG=False`, `CALIB_TRACE=True` | `DEBUG_HAL` adds timing jitter; turn off for normal use |
@@ -140,6 +140,64 @@ File: `/home/cnc/CNC_Project/Z Motor..xml` (untracked; 500 KB). Drive `CPM-SDSK-
   AutoTune on Z in MSP (or compare with X's gains). Do not change MSP without recording it here.
 
 ## Change history (newest first)
+
+### 2026-11-27 13:15 – Z 290 steps/mm (mean of 3 slow turns); drive settings unchanged  *(not committed, no test runs per operator)*
+- Run C (13:10, ZERO pressed, 198 counts, 4,574 steps at 23.1 steps/count): display 0.5939 in, dial 0.689 in → 261 steps/mm. Runs A/B: 322 / 286.
+  Real mm per commanded step differs 20 % between near-identical slow turns (0.122 / 0.138 / 0.151 mil per step) → erratic Z motion, consistent with the vibration.
+- `Z Motor..xml` was re-exported at 13:09: **all 29 checked values identical** to the 10:56 export (same OnTime) – no MSP change yet.
+- `Z_STEPS_PER_MM_CAL` 304 → **290**. Z motor still vibrates (reported while turning fast).
+- Suggested decisive checks (no software): (1) in MSP move Z with the drive's own Jog / Move-Distance (e.g. 1 rev = 800 cnts): vibration?
+  dial distance consistent? → separates the drive/mechanics from our pulses. (2) MSP scope/monitor of Tracking Error + Velocity while jogging from the Pi.
+  (3) Z mechanics: motor pulley/coupling set screws, belt/rack mesh, carriage gib tightness. (4) copy X's gains to Z in MSP (Kp-out 54,942, Ki-out 8,230, Kfv 348, Kfj 0) or AutoTune Z.
+
+### 2026-11-27 13:10 – Z provisional 304 steps/mm from two clean slow turns  *(not committed; operator: do NOT run the test suite after each change while tuning – only on request)*
+- Data (ZERO pressed, ~1 rev, slow/stop-and-go): run A 6,713 steps, display 0.6000, dial 0.821 → 322 steps/mm;
+  run B 13:07 (≈10-count bursts, 195 counts, 6,568 steps), display 0.5850, dial 0.903 → 286 steps/mm.
+- `Z_STEPS_PER_MM_CAL` 441.0 → **304.0** (mean) → 23.2 steps/count, 4,633 steps/rev, predicted display 0.600 in/rev.
+- X/Z AutoTune values (`ATmaxAcc` −87.03, `ATmaxVel`) are identical in both drives – not the cause of the Z vibration. Gains still differ (Z Ki 14,141 vs X 8,230, Kfj 6,522 vs 0).
+- Operator removed `Z Motor..xml` from the project folder at 13:05 (values are recorded in the MSP section above); `XMOTOR..xml` remains.
+- Open: Z real distance per step depends on speed (665–686 steps/mm at ≥1000 steps/s vs 286–322 on slow turns). High-rate use (half-nut feed, fast jog) may
+  therefore be off until the speed test explains it.
+
+### 2026-11-27 13:20 – Z: real distance per step is NOT constant (speed-dependent?) → speed test added  *(not committed)*
+- Operator: Z 1 rev still vibrates; screen 0.6000 in, dial 0.821 in. Clean run (13:00, ZERO pressed, exactly 200 counts, 6,713 steps,
+  33.6 steps/count, slow hand turn ~25 s) → **322 steps/mm**. Commanded steps are exactly as configured in the trace; drive files unchanged since 10:56.
+- All Z measurements (commanded steps vs dial) – real steps/mm is not a single number:
+
+| run | steps | dial in | steps/mm | avg step rate |
+|---|---|---|---|---|
+| 11-22 original cfg 1 rev | 319 / 638 | 0.120 / 0.260 | 105 / 97 | ~50–90 sps |
+| 11-22 8 steps/count 1× (25 kHz bursts) | 1,601 | 0.093 | 678 | ~250 sps |
+| 11-22 3× jog | 4,774 | 0.274 | 686 | ~1000 sps |
+| 11-22 smooth hardware path | 10,410 | 0.619 | 662 | ~2500 sps |
+| 11-27 12:51 slow turn | 9,469 | 0.845 | 441 | ~400 sps |
+| 11-27 13:00 slow turn (clean) | 6,713 | 0.821 | 322 | ~270 sps |
+
+  Pattern: fast / large step rates → ~665–686 steps/mm (consistent); slow rates → 100–440. Real motion cannot exceed commanded steps, so
+  either the drive **loses steps at high rate** (then the true value is the slow one, ~100–320 steps/mm and the ~670 results were
+  mostly lost steps, which would also explain the vibration and the Critical Tracking alert) or the dial/mechanics changed between sessions.
+- **No config change made** (Z_STEPS_PER_MM_CAL stays 441.0 provisional; 665.4 and 322 are both wrong in some regime). Do NOT calibrate from handwheel runs until the speed test is done.
+- Added `python test/calibration_tool.py --axis z --rate-test` (and `--axis x`): the same 3,000 steps (X 1,000) at 300 / 1500 steps/s via
+  software pulses and at 300 / 1000 / 3000 / 8000 steps/s via the hardware pulse train; operator gives dial reading + "did it vibrate?";
+  the summary flags a > 10 % spread as "drive losing/adding steps – not a calibration problem". Tests: `TestRateTest`.
+- Suspects if the speed test shows loss: step signal integrity (3.3 V → 5 V shifter / cabling; X drive already logged **Step Noise**),
+  Z drive tuning (higher Ki / jerk FF than X; Critical Tracking alert), too-high step rate/accel for the load.
+
+### 2026-11-27 13:10 – Z recalibrated (provisional), no step loss on fast turns, lower rates  *(NOT committed – operator asked for no commits until requested)*
+- Operator report: Z still vibrates when the handwheel is turned fast; "1 rev": screen 0.472 in, dial 0.845 in (medium speed 2–3 s/turn; vibrates while turning fast).
+- Trace (`calib_trace.log`, 12:49–12:51): the 0.472 was the DRO's absolute value (no ZERO pressed); the turn was 187 counts
+  (0.935 rev) = 9,469 steps = DRO +0.561 in, dial 0.845 in → **441 steps/mm** (11-22 value was 665.4 ⇒ real mm/step
+  changed ~1.5×; likely drive/MSP settings changed after 11-22). `Z_STEPS_PER_MM_CAL` 665.4 → **441.0** (6,721 steps/rev = 33.6/count).
+- Found the 12:49:34 run lost 16 % of steps (42.6 steps/count vs 50.7) because the old backlog cap was 15 counts.
+  `JOG_MAX_BACKLOG_COUNTS = 15` → **`JOG_MAX_BACKLOG_REVS = 1.0`** (a whole turn can be owed; X 125 counts, Z 200).
+  Pulse-hardware check (spare pins, simulated handwheel): 1 turn in 3 s / 1 s / 0.5 s and 3 turns in 3 s → 6,720 / 6,720 / 6,720 / 20,162 steps
+  (want 6,721 / 20,163) = DRO 0.5999 / 1.8000 in, peak 8,000 sps, step-rate change ≤ 25,000 sps² (limit 20,000 + rounding).
+- Vibration while turning fast: precaution only (cause not confirmed): `MAX_STEP_RATE_SPS` 10,000 → **8,000**, `STEP_ACCEL_SPS2` 30,000 → **20,000**
+  (half-nut max feed now 42.9 IPM). Drive alert history shows **Critical Tracking** on both X and Z drives, and **Step Noise** on X
+  (`XMOTOR..xml`) → possible noisy/ringing step signal (3.3 V → 5 V level shifter, cable shielding) – check if it still vibrates
+  at lower rates. If vibration persists at low speed, suspect Z drive tuning (higher Ki / jerk FF than X) → AutoTune Z in MSP.
+- **Next:** operator to press ZERO Z, turn exactly 1 rev slowly (≥ 5 s), then give DRO + dial readings (both directions);
+  then fine-tune `Z_STEPS_PER_MM_CAL`.
 
 ### 2026-11-27 12:40 – Simplify: X and Z share one parameter set and one jog routine
 - Operator: Z vibrates too much; make X/Z the same, drop extra Z parameters; Z = 800 steps/rev, 1 handwheel rev = 0.6 in.
