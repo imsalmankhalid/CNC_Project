@@ -22,9 +22,9 @@ Pushing to GitHub needs credentials that this machine did not have.
 | Encoder counts/rev | `X = 125`, `Z = 200` | **measured** from `CALIB seg` (124–125 / 199–200) |
 | Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 665.4` | X from 11-22 15:24 data. Z tuned 11-22 15:56 (real 0.619 vs DRO 0.5969 at 690); **Z− not yet verified**. (11-27: operator accidentally edited it to 220.4; reverted.) |
 | Resulting jog | X 3.72 steps/count (466/rev), Z 50.7 steps/count (10,141/rev) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
-| Jog sliders | X 1.0–15.0, Z 1.0–4.0, default 1.0 | persisted in `user_settings.json` |
-| Z drive | `Z_MTR_CNT_PER_REV = Z_DRV_STEPS_PER_REV = 800`; step limits derived from raw MSP values (`Z_DRV_*`): 13,333 sps, 66,667 sps², 50-step tracking | margin 90 % → jog ≤ 12,000 sps / 60,000 sps², half-nut ≤ 42.6 IPM |
-| Z jog | **smooth** hardware-timed follower (`JOG_Z_SMOOTH`, max 12000 sps, accel 60000, follow 30 ms, 10 ms segments, 25 ms lookahead, backlog 600 steps) | Pi 5 only; mock/pigpio use the paced software path |
+| Jog sliders | X and Z **same**: `JOG_RATIO_MIN/MAX/DEFAULT = 1.0 / 4.0 / 1.0` | persisted in `user_settings.json` |
+| Motor | **both axes 800 steps/rev** (`X_/Z_MTR_CNT_PER_REV = 800`, ClearPath StepsPerRev) | Z drive MSP limits: 13,333 sps, 66,667 sps², 50-step tracking (see MSP section) |
+| Jog algorithm | X and Z share `_jog_axis` (whole steps per count, backlog `JOG_MAX_BACKLOG_COUNTS = 15`). Z on Pi 5 uses hardware-timed `_jog_z_hardware`: rate = owed / `JOG_SMOOTH_S` (0.10 s), ≤ `MAX_STEP_RATE_SPS` (10,000), ≤ `STEP_ACCEL_SPS2` (30,000) | X unchanged in behaviour |
 | Z reversal deadband | `0.0` | code kept |
 | Half-nut | active-low + inverted (engaged = switch open), Z+/Z- selector in UI | hardware-timed pulses on Pi 5 |
 | Debug | `DEBUG_HAL=True`, `DEBUG_STEP_LOG=False`, `CALIB_TRACE=True` | `DEBUG_HAL` adds timing jitter; turn off for normal use |
@@ -132,6 +132,26 @@ File: `/home/cnc/CNC_Project/Z Motor..xml` (untracked; 500 KB). Drive `CPM-SDSK-
   Do not change MSP motor settings without recording it here.
 
 ## Change history (newest first)
+
+### 2026-11-27 12:40 – Simplify: X and Z share one parameter set and one jog routine
+- Operator: Z vibrates too much; make X/Z the same, drop extra Z parameters; Z = 800 steps/rev, 1 handwheel rev = 0.6 in.
+- **Removed** (config + code + tests): `Z_DRV_*`, `Z_DRIVE_*`, `JOG_Z_*` (pacing, smooth flags, lookahead/segment,
+  backlog), `JOG_PACE_RESTART_S`, `JOG_MIN_BACKLOG_COUNTS`, `JOG_*_REVERSAL_DEADBAND_COUNTS`, `JOG_MAX_BACKLOG_STEPS`,
+  separate `JOG_X_/JOG_Z_RATIO_MAX/DEFAULT` (now `JOG_RATIO_MIN/MAX/DEFAULT`, both 1–4×), `_pace_z_step`, per-axis
+  duplicated jog code (now `_jog_axis('x'|'z')`).
+- **Kept / new shared params:** `JOG_RATIO_*`, `JOG_MAX_BACKLOG_COUNTS = 15`, and for Z's hardware-timed path
+  `JOG_SMOOTH_S = 0.10`, `MAX_STEP_RATE_SPS = 10000`, `STEP_ACCEL_SPS2 = 30000`. `FEED_RATE_MAX_MM` clamped so the
+  half-nut never needs more than `MAX_STEP_RATE_SPS` (→ 902 mm/min = **35.5 IPM** max feed at 665.4 steps/mm).
+  `Z_MTR_CNT_PER_REV = 800` (= MSP StepsPerRev), `Z_STEPS_PER_MM_CAL = 665.4` → 10,141 steps/rev = 0.6000 in.
+- **Why Z vibrated (analysis):** Z needs 50.7 steps/count (X 3.7). The old follower used a 30 ms catch-up, so each
+  encoder count produced a short burst then a stop (start/stop ~20–40×/s), and it allowed up to 60,000 sps²/12,000 sps
+  against a drive that trips at a 50-step following error. Now the rate tracks a 100 ms catch-up (continuous
+  motion) with a 30,000 sps² limit (45 % of AccLim) and 10,000 sps cap (75 % of VelLim).
+- **Measured on the Pi 5 pulse hardware (spare pins, simulated handwheel):** steps exact; commanded rate steady
+  (ripple 0.0–1.4 % at ≥ 0.5 rev/s, 4–13 % at 0.1–0.2 rev/s), step-to-step change ≤ 300 sps / 10 ms, no gaps > 12 ms.
+  Trade-off: motor keeps moving ~0.15–0.4 s after the handwheel stops (≤ 15 counts ≈ 0.76 mm owed). Tune `JOG_SMOOTH_S`
+  (0.06 → 19 % ripple at 0.1 rev/s, stops in 0.11 s; 0.2 → 8 % ripple, 0.8 s).
+- Not verified on the machine. Z−, jog 2–4× and half-nut feed still need a real test.
 
 ### 2026-11-27 11:15 – Config tied to the Z drive settings; 220.4 reverted
 - Operator confirmed `Z_STEPS_PER_MM_CAL = 220.4` was an **accidental edit** → restored **665.4**.

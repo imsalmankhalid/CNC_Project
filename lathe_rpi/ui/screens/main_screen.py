@@ -202,7 +202,7 @@ class MainScreen(QWidget):
 
         # Handwheel jog ratios: scale motor travel per handwheel turn (per axis).
         self._jog_ui = {}
-        for axis, hi in (("x", cfg.JOG_X_RATIO_MAX), ("z", cfg.JOG_Z_RATIO_MAX)):
+        for axis, hi in (("x", cfg.JOG_RATIO_MAX), ("z", cfg.JOG_RATIO_MAX)):
             label, slider = self._make_jog_slider(axis, hi)
             layout.addWidget(label)
             layout.addWidget(slider)

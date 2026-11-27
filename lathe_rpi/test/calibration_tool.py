@@ -289,7 +289,7 @@ def config_snapshot() -> dict:
         "Z_COUNT_ADJ_INV", "X_MTR_PULLEY", "X_SCR_PULLEY", "X_SCR_PITCH",
         "X_HANDWHEEL", "X_ENC_CNT_PER_REV", "X_MTR_CNT_PER_REV",
         "X_STEPS_PER_MM_CAL", "X_PITCH", "X_COUNT_ADJ_INV", "STEP_PULSE_US",
-        "STEP_GAP_US", "JOG_MAX_BACKLOG_STEPS", "GPIO_X_ENC_A", "GPIO_X_ENC_B",
+        "STEP_GAP_US", "JOG_MAX_BACKLOG_COUNTS", "GPIO_X_ENC_A", "GPIO_X_ENC_B",
         "GPIO_Z_ENC_A", "GPIO_Z_ENC_B",
     ]
     return {k: getattr(cfg, k, None) for k in keys}

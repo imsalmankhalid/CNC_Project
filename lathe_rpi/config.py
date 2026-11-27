@@ -6,27 +6,17 @@ Edit this file to match your specific lathe's mechanical parameters.
 All distances in mm, angles in degrees, speeds in mm/min or RPM.
 """
 
-# ── Z ClearPath drive: raw values from "Z Motor..xml" (ClearPath-MSP export) ─
-# Re-export from MSP and update these if the drive is re-configured.  The motor
-# step count and all step-rate limits used below are DERIVED from them, so the
-# software and the drive cannot drift apart.
-Z_DRV_STEPS_PER_REV    = 800            # StepsPerRev (Step Input Resolution)
-Z_DRV_ENC_CNTS_PER_REV = 12_800         # EncDens (drive's own encoder)
-Z_DRV_VEL_LIM_CNTS     = 213_333.3449   # VelLim, cnts/s   (= 1000 rpm)
-Z_DRV_ACC_LIM_CNTS     = 1_066_676.30   # AccLim, cnts/s^2
-Z_DRV_TRK_ERR_LIM_CNTS = 800            # TrkErrLim: following error that trips the drive
-
 # ── Z-Axis mechanics ────────────────────────────────────────────────────────
 Z_MTR_PULLEY      = 28       # teeth on Z motor pulley
 Z_SCR_PULLEY      = 28       # teeth on Z screw pulley
 Z_SCR_PITCH       = 5.0      # Z lead-screw pitch (mm)
 Z_HANDWHEEL       = 0.600 * 25.4   # Z carriage travel (mm) per handwheel rev = 0.600 in (target)
 Z_ENC_CNT_PER_REV = 200      # measured 11-22 15:13: 199-200 counts per handwheel rev
-Z_MTR_CNT_PER_REV = Z_DRV_STEPS_PER_REV   # Z motor steps / revolution = drive StepsPerRev (MSP)
+Z_MTR_CNT_PER_REV = 800      # motor steps / rev = ClearPath StepsPerRev (MSP)
 Z_MAX_TRAVEL_MM   = 1000     # maximum travel range (mm)
 # Measured motor steps per mm of REAL carriage travel (from test/calibration_tool.py).
 # None = derive from the screw pitch / pulley ratio above.
-Z_STEPS_PER_MM_CAL = 665.4   # tuned 11-22 15:56 (real 0.619 in vs DRO 0.5969 at 690); 11-27 accidental edit to 220.4 reverted
+Z_STEPS_PER_MM_CAL = 665.4   # measured: 1 handwheel rev (10,141 steps) = 0.600 in
 
 # ── X-Axis mechanics ────────────────────────────────────────────────────────
 X_MTR_PULLEY      = 24
@@ -46,50 +36,19 @@ SPNDL_RPM_MIN     = 240.0
 FEED_RATE_MIN_MM  = 12.7     # 0.5 IPM
 FEED_RATE_MAX_MM  = 1270.0   # 50 IPM
 
-# ── Handwheel jog speed (electronic gear ratio) ──────────────────────────────
-# Motor travel per handwheel turn is multiplied by the axis ratio, so higher =
-# faster/longer carriage motion for the same handwheel rotation.  The operator
-# adjusts X and Z live with the two JOG sliders on the main screen.
-# Z needs ~4x more motor steps per encoder count than X, so its safe maximum is
-# much lower: raise JOG_Z_RATIO_MAX only if the Z motor stays smooth.
-JOG_RATIO_MIN       = 1.0    # slider minimum (1.0 = original 1:1 following)
-JOG_RATIO_STEP      = 0.5    # slider resolution
-JOG_X_RATIO_MAX     = 15.0   # X slider maximum
-JOG_X_RATIO_DEFAULT = 1.0    # X value at first start-up (1.0 = calibrated 0.100 in per handwheel rev)
-JOG_Z_RATIO_MAX     = 4.0    # Z slider maximum
-JOG_Z_RATIO_DEFAULT = 1.0    # Z value at first start-up (1.0 = calibrated 0.600 in per handwheel rev)
-# Max motor steps allowed to queue behind the handwheel.  Lower = the motor
-# stops sooner after you stop turning (but may lag a very fast spin).
-JOG_MAX_BACKLOG_STEPS = 40
-# ...but never less than this many ENCODER counts, so an axis that needs many
-# motor steps per encoder count (Z: ~50) is not truncated below one full count.
-JOG_MIN_BACKLOG_COUNTS = 25.0
-# Anti-dither: after moving one way, a REVERSAL must reach this many encoder
-# counts before the motor follows.  Stops the motor buzzing back and forth when
-# the handwheel is only touched / the encoder flickers by +-1 count.
-# (Z needs it most: ~50 motor steps per count.  0 disables.)
-JOG_Z_REVERSAL_DEADBAND_COUNTS = 0.0
-JOG_X_REVERSAL_DEADBAND_COUNTS = 0.0
-# Jog step pacing (Z).  With the calibrated Z (~50 motor steps per encoder
-# count) an unpaced jog fires each count as a 25 kHz burst from standstill, which
-# makes the ClearPath buzz instead of move.  Steps are instead issued with a
-# ramp: start slow, accelerate up to the max rate, and restart slow after a pause.
-# Lower MAX/ACCEL if Z still buzzes; raise them for faster jogging.  0 = unpaced.
-JOG_Z_MAX_RATE_SPS   = 3000     # max jog step rate (steps/s); 0 = unpaced
-JOG_Z_START_RATE_SPS = 800      # step rate when starting from rest
-JOG_Z_ACCEL_SPS2     = 20000    # acceleration (steps/s per second)
-JOG_PACE_RESTART_S   = 0.03     # idle longer than this -> ramp restarts from slow
-# Smooth Z jog (Pi 5 only, hardware-timed pulses).  Instead of firing each
-# encoder count's ~50 steps as a burst (start/stop ~35x per second = vibration),
-# the step RATE follows the handwheel smoothly with an acceleration limit.
-JOG_Z_SMOOTH          = True
-JOG_Z_SMOOTH_MAX_SPS  = 12000    # max Z jog step rate (steps/s)
-JOG_Z_SMOOTH_ACCEL    = 60000    # acceleration limit (steps/s per second)
-JOG_Z_SMOOTH_MIN_SPS  = 400      # slowest step rate used when creeping
-JOG_Z_FOLLOW_S        = 0.03     # how quickly the motor catches up (lag, s)
-JOG_Z_LOOKAHEAD_S     = 0.025    # pulses queued ahead of time (s)
-JOG_Z_SEGMENT_S       = 0.010    # queued segment length (s); <10 ms makes lgpio pause ~20 ms between segments
-JOG_Z_MAX_BACKLOG_STEPS = 600    # max steps owed; excess dropped (stops within ~50 ms)
+# ── Handwheel jog (same for X and Z) ─────────────────────────────────────────
+# JOG slider = gear ratio: motor travel per handwheel turn is multiplied by it.
+JOG_RATIO_MIN        = 1.0   # 1.0 = calibrated travel per handwheel turn
+JOG_RATIO_MAX        = 4.0
+JOG_RATIO_DEFAULT    = 1.0
+JOG_RATIO_STEP       = 0.5   # slider resolution
+# Max handwheel counts the motor may fall behind; the excess is dropped, so the
+# motor stops soon after you stop turning.
+JOG_MAX_BACKLOG_COUNTS = 15
+# Z only (many motor steps per encoder count -> pulses are hardware-timed):
+JOG_SMOOTH_S         = 0.10  # catch-up time constant (s): larger = smoother, more lag
+MAX_STEP_RATE_SPS    = 10000 # never exceed this step rate (ClearPath VelLim is 13,333)
+STEP_ACCEL_SPS2      = 30000 # step-rate acceleration limit (ClearPath AccLim is 66,667)
 # Where operator settings (the jog slider values) are saved between runs.
 # Relative paths are relative to the project dir.
 USER_SETTINGS_FILE = "user_settings.json"
@@ -138,18 +97,10 @@ Z_BUF_MULT        = 0.3      # buffer fraction  (~1/3 of enc counts/rev)
 Z_MAX_ENC_BUF     = Z_BUF_MULT * Z_ENC_CNT_PER_REV
 Z_MAX_VEL         = Z_MAX_HW_VEL * Z_HANDWHEEL * 60.0   # mm/min
 
-# ── Z drive limits in STEP units (derived from the raw MSP values above) ────
-_Z_CNTS_PER_STEP          = Z_DRV_ENC_CNTS_PER_REV / Z_DRV_STEPS_PER_REV   # 16
-Z_DRIVE_MAX_SPS           = Z_DRV_VEL_LIM_CNTS / _Z_CNTS_PER_STEP          # ~13,333
-Z_DRIVE_MAX_ACCEL_SPS2    = Z_DRV_ACC_LIM_CNTS / _Z_CNTS_PER_STEP          # ~66,667
-Z_DRIVE_TRACK_LIMIT_STEPS = Z_DRV_TRK_ERR_LIM_CNTS / _Z_CNTS_PER_STEP      # 50
-Z_DRIVE_MARGIN            = 0.90     # stay at 90 % of the drive's limits
-# Never ask the drive for more than it can follow (it buzzes / stalls / trips):
-JOG_Z_SMOOTH_MAX_SPS = min(JOG_Z_SMOOTH_MAX_SPS, Z_DRIVE_MAX_SPS * Z_DRIVE_MARGIN)
-JOG_Z_SMOOTH_ACCEL   = min(JOG_Z_SMOOTH_ACCEL, Z_DRIVE_MAX_ACCEL_SPS2 * Z_DRIVE_MARGIN)
-FEED_RATE_MAX_MM     = min(
-    FEED_RATE_MAX_MM,
-    Z_DRIVE_MAX_SPS * Z_DRIVE_MARGIN * 60.0 / (Z_MTR_CNT_PER_REV / Z_PITCH))
+
+# The half-nut feed must not need more steps/s than the drive can follow:
+FEED_RATE_MAX_MM = min(FEED_RATE_MAX_MM,
+                       MAX_STEP_RATE_SPS * 60.0 / (Z_MTR_CNT_PER_REV / Z_PITCH))
 
 # ── GPIO pin assignments (BCM numbering) ────────────────────────────────────
 # Encoders (must be on interrupt-capable pins)

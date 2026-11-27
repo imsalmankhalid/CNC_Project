@@ -37,9 +37,7 @@ def _read() -> dict:
 
 
 def _limits(axis: str) -> tuple[float, float, float]:
-    if axis == "z":
-        return cfg.JOG_RATIO_MIN, cfg.JOG_Z_RATIO_MAX, cfg.JOG_Z_RATIO_DEFAULT
-    return cfg.JOG_RATIO_MIN, cfg.JOG_X_RATIO_MAX, cfg.JOG_X_RATIO_DEFAULT
+    return cfg.JOG_RATIO_MIN, cfg.JOG_RATIO_MAX, cfg.JOG_RATIO_DEFAULT
 
 
 def load_jog_ratio(axis: str) -> float:
