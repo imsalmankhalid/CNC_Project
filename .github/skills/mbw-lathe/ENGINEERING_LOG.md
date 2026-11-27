@@ -20,9 +20,10 @@ Pushing to GitHub needs credentials that this machine did not have.
 | Z handwheel travel | `Z_HANDWHEEL = 0.600 in` | target |
 | X handwheel travel | `X_HANDWHEEL = 0.100 in` | target |
 | Encoder counts/rev | `X = 125`, `Z = 200` | **measured** from `CALIB seg` (124–125 / 199–200) |
-| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 220.4` | X from 11-22 15:24 data. **Z: 220.4 is an operator edit (11-27, not by the agent); was 665.4 (tuned 11-22 15:56: real 0.619 vs DRO 0.5969). Reason/measurement NOT recorded – ask the operator** |
-| Resulting jog | X 3.72 steps/count (466/rev), Z 16.8 steps/count (3,359/rev at 220.4) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
+| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 665.4` | X from 11-22 15:24 data. Z tuned 11-22 15:56 (real 0.619 vs DRO 0.5969 at 690); **Z− not yet verified**. (11-27: operator accidentally edited it to 220.4; reverted.) |
+| Resulting jog | X 3.72 steps/count (466/rev), Z 50.7 steps/count (10,141/rev) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
 | Jog sliders | X 1.0–15.0, Z 1.0–4.0, default 1.0 | persisted in `user_settings.json` |
+| Z drive | `Z_MTR_CNT_PER_REV = Z_DRV_STEPS_PER_REV = 800`; step limits derived from raw MSP values (`Z_DRV_*`): 13,333 sps, 66,667 sps², 50-step tracking | margin 90 % → jog ≤ 12,000 sps / 60,000 sps², half-nut ≤ 42.6 IPM |
 | Z jog | **smooth** hardware-timed follower (`JOG_Z_SMOOTH`, max 12000 sps, accel 60000, follow 30 ms, 10 ms segments, 25 ms lookahead, backlog 600 steps) | Pi 5 only; mock/pigpio use the paced software path |
 | Z reversal deadband | `0.0` | code kept |
 | Half-nut | active-low + inverted (engaged = switch open), Z+/Z- selector in UI | hardware-timed pulses on Pi 5 |
@@ -132,14 +133,21 @@ File: `/home/cnc/CNC_Project/Z Motor..xml` (untracked; 500 KB). Drive `CPM-SDSK-
 
 ## Change history (newest first)
 
+### 2026-11-27 11:15 – Config tied to the Z drive settings; 220.4 reverted
+- Operator confirmed `Z_STEPS_PER_MM_CAL = 220.4` was an **accidental edit** → restored **665.4**.
+- `config.py`: raw MSP values stored as `Z_DRV_STEPS_PER_REV/ENC_CNTS_PER_REV/VEL_LIM_CNTS/ACC_LIM_CNTS/TRK_ERR_LIM_CNTS`;
+  `Z_MTR_CNT_PER_REV = Z_DRV_STEPS_PER_REV`; `Z_DRIVE_MAX_SPS`, `Z_DRIVE_MAX_ACCEL_SPS2`,
+  `Z_DRIVE_TRACK_LIMIT_STEPS` are derived (13,333 / 66,667 / 50) so software and drive cannot drift apart.
+  If the drive is reconfigured in MSP: re-export the XML, update the `Z_DRV_*` lines, and add an entry here.
+- Resulting Z: 1.50 µm/step, 50.7 steps/count, 10,141 steps/rev; jog ≤ 12,000 sps (1.18 rev/s at 1×);
+  max feed 1082 mm/min (42.6 IPM = 12,000 sps = 90 % of VelLim); half-nut ramp 6,654 sps² (10 % of AccLim).
+
 ### 2026-11-27 – Align tuning to the Z drive limits
 - Added `Z_DRIVE_MAX_SPS=13333`, `Z_DRIVE_MAX_ACCEL_SPS2=66667`, `Z_DRIVE_TRACK_LIMIT_STEPS=50`,
   `Z_DRIVE_MARGIN=0.90` in `config.py` and clamp `JOG_Z_SMOOTH_MAX_SPS`, `JOG_Z_SMOOTH_ACCEL`
   and `FEED_RATE_MAX_MM` to 90 % of them (guard-rail; no effect at 220.4 steps/mm; at 665.4
   steps/mm it would cap the half-nut at 42.6 IPM instead of 50). Test: `TestZDriveLimits`.
-- Found uncommitted operator edit `Z_STEPS_PER_MM_CAL 665.4 → 220.4` (ratio 0.331 ≈ 1/3 – possibly a changed
-  step resolution/gearing or a re-measurement). Left as is; comment updated; **needs the operator's reason + readings**.
-  At 220.4: Z = 3.63 mm/motor rev, 16.8 steps/count, 3,359 steps/rev, half-nut 50 IPM = 4,665 sps (35 % of VelLim).
+- Found uncommitted operator edit `Z_STEPS_PER_MM_CAL 665.4 → 220.4` (accidental; reverted in the next entry).
 
 ### 2026-11-22 15:56 – Z fine tune
 - Data: Z+ 1 rev at 1× (smooth jog): real 0.619 in, DRO 0.5969 (trace: 199 counts, ~10,410 steps).
