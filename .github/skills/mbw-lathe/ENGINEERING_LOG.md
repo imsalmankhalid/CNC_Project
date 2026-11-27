@@ -131,6 +131,14 @@ File: `/home/cnc/CNC_Project/Z Motor..xml` (untracked; 500 KB). Drive `CPM-SDSK-
 - If Z still buzzes at speed: raise `TrkErrLim` in MSP (e.g. 3200 cnts = 200 steps) or lower the jog/feed rates.
   Do not change MSP motor settings without recording it here.
 
+### X drive (`XMOTOR..xml`, added 2026-11-27) vs Z drive
+- Same part number (CPM-SDSK-2331S-RLN-2-0-D), Step+Direction, StepsPerRev 800, **identical** VelLim / AccLim /
+  TrkErrLim / input settings → motion limits are the same for X and Z; software limits are shared.
+- Only the **tuning** differs: Z has higher integral gains (`Ki-out` 14,141 vs X 8,230; `Ki-zero` 9,355 vs 4,538;
+  `Kp-out` 59,545 vs 54,942), jerk feed-forward `Kfj` 6,522 (X: 0), `Kfv` 95 (X: 348), `CfgTune` 0x21 (X: 0x100821).
+  X runs smoothly, Z vibrates → **open lead:** Z's higher Ki / jerk FF may cause hunting at standstill; try re-running
+  AutoTune on Z in MSP (or compare with X's gains). Do not change MSP without recording it here.
+
 ## Change history (newest first)
 
 ### 2026-11-27 12:40 – Simplify: X and Z share one parameter set and one jog routine
