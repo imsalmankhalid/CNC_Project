@@ -16,7 +16,7 @@ Z_MTR_CNT_PER_REV = 800      # Z motor counts / revolution  (set in ClearPath MS
 Z_MAX_TRAVEL_MM   = 1000     # maximum travel range (mm)
 # Measured motor steps per mm of REAL carriage travel (from test/calibration_tool.py).
 # None = derive from the screw pitch / pulley ratio above.
-Z_STEPS_PER_MM_CAL = 665.4   # tuned 11-22 15:56: real 0.619 in vs DRO 0.5969 at 690 -> 690*0.5969/0.619
+Z_STEPS_PER_MM_CAL = 220.4   # operator edit 11-27 (was 665.4 = tuned 11-22 15:56); reason/measurement not yet recorded
 
 # ── X-Axis mechanics ────────────────────────────────────────────────────────
 X_MTR_PULLEY      = 24
@@ -127,6 +127,20 @@ Z_MAX_HW_VEL      = 5.0      # max physical HW rotation (rev/s)
 Z_BUF_MULT        = 0.3      # buffer fraction  (~1/3 of enc counts/rev)
 Z_MAX_ENC_BUF     = Z_BUF_MULT * Z_ENC_CNT_PER_REV
 Z_MAX_VEL         = Z_MAX_HW_VEL * Z_HANDWHEEL * 60.0   # mm/min
+
+# ── Z ClearPath drive limits (from "Z Motor..xml", ClearPath-MSP export) ─────
+# Drive CPM-SDSK-2331S-RLN, Step+Direction, StepsPerRev = 800, encoder 12,800
+# cnts/rev (16 encoder counts per step).  MSP limits converted to STEP units:
+Z_DRIVE_MAX_SPS           = 13333    # VelLim 213,333 cnts/s (= 1000 rpm)
+Z_DRIVE_MAX_ACCEL_SPS2    = 66667    # AccLim 1,066,676 cnts/s^2
+Z_DRIVE_TRACK_LIMIT_STEPS = 50       # TrkErrLim 800 cnts: following error beyond this trips
+Z_DRIVE_MARGIN            = 0.90     # stay at 90 % of the drive's limits
+# Never ask the drive for more than it can follow (it buzzes / stalls / trips):
+JOG_Z_SMOOTH_MAX_SPS = min(JOG_Z_SMOOTH_MAX_SPS, Z_DRIVE_MAX_SPS * Z_DRIVE_MARGIN)
+JOG_Z_SMOOTH_ACCEL   = min(JOG_Z_SMOOTH_ACCEL, Z_DRIVE_MAX_ACCEL_SPS2 * Z_DRIVE_MARGIN)
+FEED_RATE_MAX_MM     = min(
+    FEED_RATE_MAX_MM,
+    Z_DRIVE_MAX_SPS * Z_DRIVE_MARGIN * 60.0 / (Z_MTR_CNT_PER_REV / Z_PITCH))
 
 # ── GPIO pin assignments (BCM numbering) ────────────────────────────────────
 # Encoders (must be on interrupt-capable pins)

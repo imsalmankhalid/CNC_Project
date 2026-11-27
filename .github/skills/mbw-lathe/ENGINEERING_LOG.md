@@ -20,8 +20,8 @@ Pushing to GitHub needs credentials that this machine did not have.
 | Z handwheel travel | `Z_HANDWHEEL = 0.600 in` | target |
 | X handwheel travel | `X_HANDWHEEL = 0.100 in` | target |
 | Encoder counts/rev | `X = 125`, `Z = 200` | **measured** from `CALIB seg` (124–125 / 199–200) |
-| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 665.4` | X from 11-22 15:24 data (expect ~99 %). Z tuned 15:56 (was 690: real 0.619 vs DRO 0.5969); **verify Z−** |
-| Resulting jog | X 3.72 steps/count (466/rev), Z 50.7 steps/count (10,141/rev) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
+| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 220.4` | X from 11-22 15:24 data. **Z: 220.4 is an operator edit (11-27, not by the agent); was 665.4 (tuned 11-22 15:56: real 0.619 vs DRO 0.5969). Reason/measurement NOT recorded – ask the operator** |
+| Resulting jog | X 3.72 steps/count (466/rev), Z 16.8 steps/count (3,359/rev at 220.4) | should give 0.100 / 0.600 in per rev at jog 1.0× – **verify on machine** |
 | Jog sliders | X 1.0–15.0, Z 1.0–4.0, default 1.0 | persisted in `user_settings.json` |
 | Z jog | **smooth** hardware-timed follower (`JOG_Z_SMOOTH`, max 12000 sps, accel 60000, follow 30 ms, 10 ms segments, 25 ms lookahead, backlog 600 steps) | Pi 5 only; mock/pigpio use the paced software path |
 | Z reversal deadband | `0.0` | code kept |
@@ -113,7 +113,33 @@ Conclusions so far (derived, **not yet verified with the calibration tool**):
 
 ---
 
+## Z ClearPath drive settings (from `Z Motor..xml`, ClearPath-MSP V2.0.23 export, 2026-11-27)
+
+File: `/home/cnc/CNC_Project/Z Motor..xml` (untracked; 500 KB). Drive `CPM-SDSK-2331S-RLN-2-0-D`.
+- Mode: **Step + Direction**, Direction Flip OFF, Input Filter Normal, `StepsPerRev = 800`
+  (matches `Z_MTR_CNT_PER_REV`), max step input rate 700 kHz, encoder 12,800 cnts/rev
+  (**16 encoder counts per step**).
+- `VelLim` 213,333 cnts/s = **13,333 steps/s (1000 rpm)**; `AccLim` 1,066,676 cnts/s² =
+  **66,667 steps/s²**; `TrkErrLim` 800 cnts = **50 steps (22.5°)** following error limit.
+- Current: `RMSlim` 4 A, `TrqLim` 20 A, `Imax` 20 A, move-done foldback 1 A / 200 ms, `PosnFollowInFilt` 10 ms.
+- `AlertAccum` (accumulated alerts) has **Critical Tracking**, **Critical RMS**, Bus Low, Link Watchdog,
+  User Stop set → the drive has, at some point, been asked to move faster than it could follow / drawn high RMS current.
+- Insight: the old unpaced jog bursts (20 µs + 20 µs pulses = **25,000 steps/s = 187 % of VelLim**, 24–32 steps
+  per encoder count vs a 50-step tracking limit) exceeded the drive's speed limit → following error → vibration / lost steps.
+  The smooth follower (≤ 12,000 sps, ≤ 60,000 sps² = 90 % of limits) is inside the envelope.
+- If Z still buzzes at speed: raise `TrkErrLim` in MSP (e.g. 3200 cnts = 200 steps) or lower the jog/feed rates.
+  Do not change MSP motor settings without recording it here.
+
 ## Change history (newest first)
+
+### 2026-11-27 – Align tuning to the Z drive limits
+- Added `Z_DRIVE_MAX_SPS=13333`, `Z_DRIVE_MAX_ACCEL_SPS2=66667`, `Z_DRIVE_TRACK_LIMIT_STEPS=50`,
+  `Z_DRIVE_MARGIN=0.90` in `config.py` and clamp `JOG_Z_SMOOTH_MAX_SPS`, `JOG_Z_SMOOTH_ACCEL`
+  and `FEED_RATE_MAX_MM` to 90 % of them (guard-rail; no effect at 220.4 steps/mm; at 665.4
+  steps/mm it would cap the half-nut at 42.6 IPM instead of 50). Test: `TestZDriveLimits`.
+- Found uncommitted operator edit `Z_STEPS_PER_MM_CAL 665.4 → 220.4` (ratio 0.331 ≈ 1/3 – possibly a changed
+  step resolution/gearing or a re-measurement). Left as is; comment updated; **needs the operator's reason + readings**.
+  At 220.4: Z = 3.63 mm/motor rev, 16.8 steps/count, 3,359 steps/rev, half-nut 50 IPM = 4,665 sps (35 % of VelLim).
 
 ### 2026-11-22 15:56 – Z fine tune
 - Data: Z+ 1 rev at 1× (smooth jog): real 0.619 in, DRO 0.5969 (trace: 199 counts, ~10,410 steps).

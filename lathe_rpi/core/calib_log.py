@@ -85,7 +85,8 @@ def log_config() -> None:
                 "JOG_RATIO_MIN", "JOG_X_RATIO_MAX", "JOG_Z_RATIO_MAX",
                 "JOG_MAX_BACKLOG_STEPS", "JOG_MIN_BACKLOG_COUNTS",
                 "JOG_Z_REVERSAL_DEADBAND_COUNTS", "JOG_X_REVERSAL_DEADBAND_COUNTS",
-                "JOG_Z_MAX_RATE_SPS", "STEP_PULSE_US", "STEP_GAP_US"):
+                "JOG_Z_MAX_RATE_SPS", "JOG_Z_SMOOTH_MAX_SPS", "JOG_Z_SMOOTH_ACCEL",
+                "FEED_RATE_MAX_MM", "Z_DRIVE_MAX_SPS", "STEP_PULSE_US", "STEP_GAP_US"):
         parts.append(f"{key}={getattr(cfg, key, None)}")
     log.info("CALIB config %s", " ".join(parts))
 

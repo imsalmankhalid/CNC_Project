@@ -440,3 +440,13 @@ class TestSmoothZJog:
         for _ in range(50):
             mc._process_z_handwheel()
         assert len(thw.segs) == before, "jog must not queue pulses during a half-nut feed"
+
+
+class TestZDriveLimits:
+    """Software must never ask the Z ClearPath for more than it can follow."""
+
+    def test_jog_and_feed_stay_within_drive_limits(self):
+        feed_sps = cfg.FEED_RATE_MAX_MM / cfg.Z_PITCH * cfg.Z_MTR_CNT_PER_REV / 60.0
+        assert feed_sps <= cfg.Z_DRIVE_MAX_SPS
+        assert cfg.JOG_Z_SMOOTH_MAX_SPS <= cfg.Z_DRIVE_MAX_SPS
+        assert cfg.JOG_Z_SMOOTH_ACCEL <= cfg.Z_DRIVE_MAX_ACCEL_SPS2
