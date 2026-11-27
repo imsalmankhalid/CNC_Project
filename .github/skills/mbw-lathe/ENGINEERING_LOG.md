@@ -20,14 +20,15 @@ Pushing to GitHub needs credentials that this machine did not have.
 | Z handwheel travel | `Z_HANDWHEEL = 0.600 in` | target |
 | X handwheel travel | `X_HANDWHEEL = 0.100 in` | target |
 | Encoder counts/rev | `X = 125`, `Z = 200` | **measured** from `CALIB seg` (124–125 / 199–200) |
-| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 290.0` | X verified 11-25. **Z PROVISIONAL**: mean of 3 clean slow turns (322, 286, 261 – ±10 % run-to-run, so Z cannot be better than ~±10 % until the vibration/step-loss is fixed) |
-| Resulting jog | X 3.7 steps/count (466/rev), Z 22.1 steps/count (4,419/rev) | slow-turn calibration |
+| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 256.0` | X verified 11-25. **Z verified 11-27** (operator: 0.6 in on display = 0.6 in on dial) |
+| Resulting jog | X 3.7 steps/count (466/rev), Z 19.5 steps/count (3,901/rev) | |
 | Jog sliders | X and Z **same**: `JOG_RATIO_MIN/MAX/DEFAULT = 1.0 / 4.0 / 1.0` | persisted in `user_settings.json` |
 | Motor | **both axes 800 steps/rev** (`X_/Z_MTR_CNT_PER_REV = 800`, ClearPath StepsPerRev) | Z drive MSP limits: 13,333 sps, 66,667 sps², 50-step tracking (see MSP section) |
-| Jog algorithm | X and Z share `_jog_axis` (whole steps per count, backlog `JOG_MAX_BACKLOG_REVS = 1.0` handwheel turn = no step loss). Z on Pi 5: hardware-timed `_jog_z_hardware`, rate = owed / `JOG_SMOOTH_S` (0.10 s), ≤ `MAX_STEP_RATE_SPS` (8,000), ≤ `STEP_ACCEL_SPS2` (20,000) | |
+| Jog algorithm | X and Z share `_jog_axis` (whole steps per count, backlog `JOG_MAX_BACKLOG_REVS = 1.0` handwheel turn = no step loss). Z on Pi 5: hardware-timed `_jog_z_hardware`, rate = min(owed / `JOG_SMOOTH_S` (0.10 s), **stopping-distance limit**, `MAX_STEP_RATE_SPS` 8,000), ≤ `STEP_ACCEL_SPS2` (20,000); lookahead **50 ms** | planned decel added 11-27 |
 | Z reversal deadband | `0.0` | code kept |
 | Half-nut | active-low + inverted (engaged = switch open), Z+/Z- selector in UI | hardware-timed pulses on Pi 5 |
-| Debug | `DEBUG_HAL=True`, `DEBUG_STEP_LOG=False`, `CALIB_TRACE=True` | `DEBUG_HAL` adds timing jitter; turn off for normal use |
+| Limits | `LimitGuard` hard stop on all motion paths (X and Z); blocks direction of travel, back-off allowed; `LIMIT_RELEASE_S = 0.10` | added 11-27, not yet machine-tested |
+| Debug | `DEBUG_HAL=False`, `LOG_LEVEL=INFO`, `DEBUG_STEP_LOG=False`, `CALIB_TRACE=True` | diagnostics = `CALIB seg` + `VIB seg` lines in `logs/calib_trace.log` |
 
 **Root cause found (2026-11-22):** the earlier Z vibration happened because the
 temporary calibration sent ~50 steps per encoder count as 25 kHz bursts and the
@@ -140,6 +141,64 @@ File: `/home/cnc/CNC_Project/Z Motor..xml` (untracked; 500 KB). Drive `CPM-SDSK-
   AutoTune on Z in MSP (or compare with X's gains). Do not change MSP without recording it here.
 
 ## Change history (newest first)
+
+### 2026-11-27 14:15 – Fix: Z limit crashed the motion thread; half-nut UI restored  *(not committed)*
+- Operator (verbatim): "halfnut engaged/release and the direction of halfnut is no more available on UI", "the X limits swicth works
+  fine, like it's hit the motor stopped and when released the station is back on", "with Z when they hit the UI keeps on informing
+  limit hit even if the actual limit swicth is reset (both for z+ and Z-)", "the Z vibration is little bit smoother but still present",
+  "i gave a faster and slow wheel movement".
+- **Z limit cause** (`~/.xsession-errors`, where the desktop launcher's stderr goes): `LimitGuard` aborted the pulse train on every new Z hit,
+  and `lgpio.tx_pulse(h, pin, 0,0,0,0)` raises `'bad PWM micros'` when the queue is idle (verified on spare GPIO 18: raises when idle,
+  returns 0 when busy). The exception killed the `MotionControl` thread, so limits/jog froze and the UI kept showing the old hit.
+  Fix: `Rpi5Interface.z_train_abort` returns if not busy and swallows `lgpio.error`; `_motion_loop` now logs any exception
+  (`motion loop error` in lathe.log) and keeps running.
+- **Half-nut UI**: `ui/screens/main_screen.py` had been replaced in the working tree by an older version before commit f98f727
+  (lost: half-nut indicator + Z+/Z- selector, JOG sliders, `save_settings` → AttributeError on close, `log_zero` CALIB zero lines).
+  Not changed by the agent. Restored from f43ae1d (`git checkout HEAD~1 -- ui/screens/main_screen.py`). WAV fallback is in both versions.
+- Vibration data, all `VIB seg` lines today (after the planned-decel change): 5 Z moves, hand up to 9,674 sps, rate up to 8,000 sps,
+  **hard_stops 0, underruns 0** (one 11.6 ms gap on a slow 12 s turn), loop_max ≤ 5.5 ms. So the step stream has no stop-start any more.
+  The remaining vibration is pulse jitter, Z drive tuning or mechanics. Pulse jitter was not measured (no GPIO 18 → 15 loopback jumper fitted).
+
+### 2026-11-27 14:00 – Limit hard stop on every motion path  *(not committed; operator will run the tests)*
+- Operator: "the machine should hard stop when it hits any limit … the motors should also stop whenever limit switch is hit"
+  (on-screen warning already worked, motion did not always stop).
+- Gaps found: half-nut feed only checked the switch for its own direction, but there is ONE switch per axis on the `+` pin, so a
+  **Z− feed never stopped**; threading/profile/radius modes call `z_step`/`x_step` directly with **no limit check**; **X limit was
+  disabled** (`st.limit_x = …` commented out since 909f39e); Z jog blocked both directions (**no way to back off**, since only the
+  motors move the axes).
+- New `core/limit_guard.py` `LimitGuard` wraps the HAL (in `ui/app.py`, and automatically inside `MotionController`). On a new hit it
+  aborts the Z pulse train, latches `state.limit_block_z/x` = the direction last driven (2 = both, if the axis had not moved yet), and
+  logs `LIMIT Z hit …` (WARNING in `lathe.log`). `z_step`/`x_step` are sent in 16-step chunks, re-reading the switches between chunks.
+  Steps and queued pulses toward the blocked direction are refused; the opposite direction (back-off) is allowed. The block clears once
+  the switch has been released for `LIMIT_RELEASE_S = 0.10` s (bounce cannot unblock it).
+- Jog (X and Z), the Z hardware follower and the half-nut (both paths) now use `state.limit_blocks(axis, dir)`. The Z follower takes the
+  discarded queued pulses off the DRO (≤ 50 ms of pulses). Limits are polled at the **start** of each motion-loop pass (was the end).
+- **X limit now active.** If the X switch (GPIO 8) is open or unwired, X is blocked in both directions at start-up → fix the wiring or set
+  `LIMITS_ENABLED = False` for bench work.
+- Tests: `TestLimitHardStop` (5 tests); half-nut limit tests changed to `limit_block_z` (`test_reverse_uses_minus_limit_only` →
+  `test_reverse_feed_allowed_when_only_plus_is_blocked`). Not run yet (operator will run them).
+
+### 2026-11-27 13:45 – Z vibration on fast turns: planned decel, 50 ms lookahead, VIB trace, quiet logs  *(not committed – operator: no commits until asked; last commit = calibration checkpoint)*
+- Operator (verbatim): "now the z axis runs 0.6 on displaly and on actual dial", "z still vibrates if i turn whee too fast",
+  "now the calibration is just fine". Config at the time: `Z_STEPS_PER_MM_CAL = 256.0` (19.5 steps/count, 3,901 steps/rev).
+- Analysis (virtual-clock simulation of `_jog_z_hardware`, `/tmp/vibsim.py`, not on the machine):
+  1. **Hard stop at the end of every fast turn (bug).** The rate target was owed/τ, but decel is accel-limited (200 sps per 10 ms),
+     so the motor reached the target still at speed and stopped dead: from **3,370 sps** (1.5 rev/s steady), **4,400–5,600 sps**
+     (fast uneven hand), **5,800 sps** (0.3 s flick). With the drive's 10 ms input filter that is about 10× AccLim. This likely explains
+     the **Critical Tracking** alert in the MSP history and the clunk/vibration on fast turns.
+  2. **Queue starvation on Python stalls.** With a 25 ms lookahead, a 40 ms motion-loop stall (GIL / UI / logging) left 9–13 ms gaps
+     at ~6,000 sps, then resumed at full rate (stop-start mid-move). `DEBUG_HAL` logging (≈2,000 pot + 1,900 encoder lines per
+     session) runs inside the motion thread, which makes stalls more likely.
+  3. Surging (not a bug): an uneven hand (±90 % at 2.5 Hz ≈ 86,000 sps²) is faster than the 20,000 sps² limit allows, so the motor
+     rate swings 4,000–8,000 sps, out of phase with the hand. It is smooth (accel-limited). Above ~2.05 rev/s the hand outruns 8,000 sps.
+- Changes: `_jog_z_hardware` rate also ≤ v_stop = a·(√(T² + 2·owed/a) − T) (this segment plus braking must fit in owed);
+  `_LOOKAHEAD_S` 0.025 → **0.050**; `DEBUG_HAL` True → **False**, `LOG_LEVEL` DEBUG → **INFO**; new `ZJogTrace` → one
+  `VIB seg` line per Z move (hand_peak_sps, rate_peak_sps, at_max_s, owed_max, dropped, stops, hard_stops (>1000 sps), last_stop_sps,
+  underruns, underrun_max_ms, loop_max_ms, reversals) in `calib_trace.log`.
+- Simulated result: all scenarios end at 200 sps (0 hard stops), 0 gaps with 40 ms stalls, step counts exact (3,901 / 11,704 / 15,605).
+  Lines 13:42–13:43 in `calib_trace.log` came from the simulation, not the machine.
+- Test suite not run (operator rule). **Next:** operator turns Z fast. If it still vibrates, read the `VIB seg` line:
+  hard_stops > 0 or underruns > 0 → software; both 0 → drive tuning/mechanics (Z Ki / Kfj vs X, AutoTune, TrkErrLim).
 
 ### 2026-11-27 13:15 – Z 290 steps/mm (mean of 3 slow turns); drive settings unchanged  *(not committed, no test runs per operator)*
 - Run C (13:10, ZERO pressed, 198 counts, 4,574 steps at 23.1 steps/count): display 0.5939 in, dial 0.689 in → 261 steps/mm. Runs A/B: 322 / 286.

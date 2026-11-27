@@ -26,6 +26,7 @@ actual STEP pulses via pigpio waveforms (hardware-timed).
 
 from __future__ import annotations
 
+import math
 import os
 import threading
 import time
@@ -33,7 +34,8 @@ import logging
 from typing import TYPE_CHECKING
 
 import config as cfg
-from .calib_log import CalibRecorder, log_config
+from .calib_log import CalibRecorder, ZJogTrace, log_config
+from .limit_guard import LimitGuard
 from .state_manager import get_state
 
 if TYPE_CHECKING:
@@ -65,7 +67,7 @@ class MotionController:
     POLL_US = 500  # motion loop wake interval (µs)
 
     def __init__(self, hw: "HardwareInterface") -> None:
-        self._hw = hw
+        self._hw = hw if isinstance(hw, LimitGuard) else LimitGuard(hw)
         self._state = get_state()
         self._running = False
         self._thread: threading.Thread | None = None
@@ -83,6 +85,7 @@ class MotionController:
         self._zs_rate: float = 0.0        # current step rate (steps/s)
         self._zs_dir: int = 0             # direction of the running pulse train
         self._zs_sched_end: float = 0.0   # when queued pulses finish
+        self._vib = ZJogTrace()
 
         # Last logged limit-switch snapshot (for change-only debug logging)
         self._limits_log: tuple | None = None
@@ -129,19 +132,27 @@ class MotionController:
 
     def _motion_loop(self) -> None:
         while self._running:
-            t_start = self._hw.micros()
+            try:
+                self._motion_pass()
+            except Exception:
+                # A dead motion thread freezes limits and jog; log and keep going.
+                log.exception("motion loop error")
+                time.sleep(0.1)
 
-            if not self._state.estop and self._state.mode in (0, 3, 4):
-                self._process_z_handwheel()
-                self._process_x_handwheel()
+    def _motion_pass(self) -> None:
+        t_start = self._hw.micros()
 
-            self._check_limits()
-            self._calib.tick()
+        self._check_limits()
+        if not self._state.estop and self._state.mode in (0, 3, 4):
+            self._process_z_handwheel()
+            self._process_x_handwheel()
 
-            elapsed = self._hw.micros() - t_start
-            remaining = self.POLL_US - elapsed
-            if remaining > 0:
-                time.sleep(remaining / 1_000_000)
+        self._calib.tick()
+
+        elapsed = self._hw.micros() - t_start
+        remaining = self.POLL_US - elapsed
+        if remaining > 0:
+            time.sleep(remaining / 1_000_000)
 
     def _jog_ratio(self, axis: str) -> float:
         """Jog gear ratio for 'x' or 'z' (clamped to the configured range)."""
@@ -177,15 +188,6 @@ class MotionController:
         if enc_new == enc_old:
             return
 
-        # Whole-axis limit switch: while hit, the motor must not move.  Track
-        # the encoder but emit no steps, so jogging resumes cleanly afterwards.
-        if getattr(st, f"limit_{ax}"):
-            if self._debug:
-                log.debug("%s motion BLOCKED – limit active (enc=%d)", name, enc_new)
-            setattr(self, old_attr, enc_new)
-            setattr(self, buf_attr, 0.0)
-            return
-
         buf = getattr(self, buf_attr)
         if self._debug:
             log.debug("%s handwheel: enc %d -> %d (delta %+d), buf %.1f",
@@ -199,14 +201,13 @@ class MotionController:
         while abs(buf) >= adj:
             buf = max(-cap, min(cap, buf))        # motor never owes > cap counts
             s = 1 if buf > 0 else -1
-            if (s > 0 and getattr(st, f"limit_{ax}_plus")) or (
-                    s < 0 and getattr(st, f"limit_{ax}_minus")):
+            if st.limit_blocks(ax, s) or not step(s):
                 if self._debug:
                     log.debug("%s%s step BLOCKED by limit (buf %.1f)",
                               name, "+" if s > 0 else "-", buf)
+                buf = 0.0                         # no catch-up once released
                 break
 
-            step(s)
             setattr(st, pos_attr, getattr(st, pos_attr) + s)
             if self._debug and cfg.DEBUG_STEP_LOG:
                 log.debug("%s step %+d -> %s=%d", name, s, pos_attr,
@@ -223,7 +224,7 @@ class MotionController:
     # firing them as a burst per count made the drive start/stop ~35x per
     # second (vibration).  Instead the step RATE follows the handwheel smoothly.
     _SEG_S = 0.010        # queued segment length (lgpio pauses on shorter ones)
-    _LOOKAHEAD_S = 0.025  # pulses queued ahead of time
+    _LOOKAHEAD_S = 0.050  # pulses queued ahead: rides out Python/GIL stalls
     _MIN_RATE_SPS = 200   # slowest rate while creeping to a stop
 
     def _jog_z_hardware(self) -> None:
@@ -237,9 +238,12 @@ class MotionController:
             self._zs_target = float(self._zs_cmd)
             self._zs_rate, self._zs_dir = 0.0, 0
             return
-        if st.limit_z:
-            if self._zs_dir and hw.z_train_busy():
-                hw.z_train_abort()
+        if self._zs_dir and st.limit_blocks("z", self._zs_dir):
+            hw.z_train_abort()
+            # Pulses still queued were discarded: take them off the DRO.
+            unsent = round(max(0.0, self._zs_sched_end - now) * self._zs_rate)
+            self._zs_cmd -= self._zs_dir * unsent
+            st.mtr_pos_z -= self._zs_dir * unsent
             self._zs_target = float(self._zs_cmd)
             self._zs_rate, self._zs_dir = 0.0, 0
             self._zs_sched_end = now
@@ -250,28 +254,37 @@ class MotionController:
         owed = self._zs_target - self._zs_cmd
         cap = cfg.JOG_MAX_BACKLOG_REVS * cfg.Z_ENC_CNT_PER_REV * spc
         if abs(owed) > cap:               # turning faster than the motor can go
+            self._vib.dropped(abs(owed) - cap)
             self._zs_target = self._zs_cmd + (cap if owed > 0 else -cap)
             owed = self._zs_target - self._zs_cmd
+        self._vib.tick(now, enc, owed, spc)
 
         busy = hw.z_train_busy()
         if abs(owed) < 1:
             if not busy and now >= self._zs_sched_end:
+                if self._zs_dir:
+                    self._vib.stopped(self._zs_rate)
                 self._zs_rate, self._zs_dir = 0.0, 0
             return
         if self._zs_sched_end - now > self._LOOKAHEAD_S:
             return                        # enough pulses already queued
 
         direction = 1 if owed > 0 else -1
-        if self._zs_dir and direction != self._zs_dir:
+        reversed_ = bool(self._zs_dir and direction != self._zs_dir)
+        if reversed_:
             if busy:
                 return                    # reverse only once the train is idle
+            self._vib.stopped(self._zs_rate)
             self._zs_rate = 0.0
-        if (direction > 0 and st.limit_z_plus) or (direction < 0 and st.limit_z_minus):
+        if st.limit_blocks("z", direction):
             self._zs_target = float(self._zs_cmd)
             return
 
-        # Rate follows how much is owed (smooth catch-up), accel/speed limited.
-        want = min(abs(owed) / cfg.JOG_SMOOTH_S, cfg.MAX_STEP_RATE_SPS)
+        # Rate follows how much is owed (smooth catch-up), accel/speed limited,
+        # and slow enough to run this segment and still stop within *owed*.
+        a, seg = cfg.STEP_ACCEL_SPS2, self._SEG_S
+        v_stop = a * (math.sqrt(seg * seg + 2.0 * abs(owed) / a) - seg)
+        want = min(abs(owed) / cfg.JOG_SMOOTH_S, v_stop, cfg.MAX_STEP_RATE_SPS)
         max_up = self._zs_rate + cfg.STEP_ACCEL_SPS2 * self._SEG_S
         max_dn = self._zs_rate - cfg.STEP_ACCEL_SPS2 * self._SEG_S
         rate = max(self._MIN_RATE_SPS, min(max_up, max(max_dn, want)))
@@ -281,6 +294,8 @@ class MotionController:
         if hw.z_train_room() <= 0 or not hw.z_train_queue(count, period_us,
                                                          direction > 0):
             return
+        starved = now - self._zs_sched_end if self._zs_dir and not reversed_ else 0.0
+        self._vib.queued(count, rate, starved, reversed_)
         self._zs_sched_end = max(self._zs_sched_end, now) + count * period_us * 1e-6
         self._zs_cmd += direction * count
         st.mtr_pos_z += direction * count
@@ -290,24 +305,8 @@ class MotionController:
 
     def _check_limits(self) -> None:
         st = self._state
-        # Bench-test escape hatch: with no limit switches wired, a floating / NC
-        # limit pin reads as triggered and silently blocks motion.  Disabling
-        # limits forces them all inactive.
-        if not getattr(cfg, "LIMITS_ENABLED", True):
-            st.limit_z_plus = st.limit_z_minus = False
-            st.limit_x_plus = st.limit_x_minus = False
-            st.limit_z = st.limit_x = False
-            return
-
-        st.limit_z_plus  = self._hw.read_limit_switch("Z", "+")
-        st.limit_z_minus = self._hw.read_limit_switch("Z", "-")
-        st.limit_x_plus  = self._hw.read_limit_switch("X", "+")
-        st.limit_x_minus = self._hw.read_limit_switch("X", "-")
-
-        # Whole-axis limit: a single switch per axis (Z→GPIO16, X→GPIO8) trips
-        # either direction.  Motion on that axis is blocked while True.
-        st.limit_z = st.limit_z_plus or st.limit_z_minus
-        #st.limit_x = st.limit_x_plus or st.limit_x_minus 
+        # Bench-test escape hatch: LIMITS_ENABLED=False forces all limits inactive.
+        self._hw.update()
 
         if self._debug:
             snapshot = (st.limit_z, st.limit_x)

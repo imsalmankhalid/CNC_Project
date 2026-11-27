@@ -69,7 +69,7 @@ class TestHalfNutFeed:
     def test_feed_does_not_move_beyond_limit_z_plus(self, hw_state):
         hw, state = hw_state
         state.feed_rate_mm = 1270.0
-        state.limit_z_plus = True   # limit pre-triggered
+        state.limit_block_z = 1     # limit pre-triggered while moving Z+
         hn = HalfNutController(hw)
         hw.set_halfnut(False)
         hn.poll()          # arm: lever seen released first
@@ -229,7 +229,7 @@ class TestHalfNutPulseTrain:
     def test_limit_aborts_queue(self, hw_state):
         hw, state, thal, hn = self._setup(hw_state, 254.0)
         time.sleep(0.1)
-        state.limit_z_plus = True
+        state.limit_block_z = 1
         time.sleep(0.1)
         assert thal.aborted
 
@@ -264,18 +264,21 @@ class TestHalfNutDirection:
         time.sleep(0.5)
         assert state.mtr_pos_z == -40
 
-    def test_reverse_uses_minus_limit_only(self, hw_state):
+    def test_reverse_feed_allowed_when_only_plus_is_blocked(self, hw_state):
         hw, state = hw_state
         state.feed_rate_mm = 254.0
         state.halfnut_dir = -1
-        state.limit_z_plus = True      # irrelevant when feeding Z-
+        state.limit_block_z = 1        # backing off a Z+ hit is allowed
         hn = HalfNutController(hw)
         self._engage(hw, hn)
         time.sleep(0.15)
-        hn.stop_feed()
-        assert hw.z_steps_issued < 0
-        state.limit_z_minus = True
+        state.limit_block_z = -1
+        time.sleep(0.05)
+        moved = hw.z_steps_issued
         time.sleep(0.1)
+        hn.stop_feed()
+        assert moved < 0
+        assert hw.z_steps_issued == moved, "feed must stop once Z- is blocked"
 
     def test_pulse_train_reverse_sets_direction(self, hw_state):
         hw, state = hw_state

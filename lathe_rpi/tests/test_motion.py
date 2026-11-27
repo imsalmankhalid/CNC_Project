@@ -9,6 +9,7 @@ import pytest
 import time
 import config as cfg
 from core.motion_controller import MotionController
+from core.limit_guard import LimitGuard
 from core.state_manager import get_state
 
 
@@ -150,6 +151,91 @@ class TestLimitSwitchPolling:
         hw.trigger_limit("Z", "+", False)
         mc._check_limits()
         assert state.limit_z_plus is False
+
+
+class TestLimitHardStop:
+    """A hit limit stops the motor; only backing off is allowed until released."""
+
+    def _jog_x(self, hw, mc, counts):
+        before = hw.x_steps_issued
+        hw.simulate_x_encoder(counts)
+        mc._check_limits()
+        mc._process_x_handwheel()
+        return hw.x_steps_issued - before
+
+    def test_jog_stops_at_limit_and_backs_off(self, hw_state, monkeypatch):
+        hw, state = hw_state
+        monkeypatch.setattr(cfg, "LIMIT_RELEASE_S", 0.0)
+        mc = MotionController(hw)
+        mc._x_enc_old = hw.get_x_encoder()
+        assert self._jog_x(hw, mc, 10) > 0
+        hw.trigger_limit("X", "+", True)
+        assert self._jog_x(hw, mc, 10) == 0, "no steps further into the limit"
+        assert state.limit_x and state.limit_block_x == 1
+        assert self._jog_x(hw, mc, -10) < 0, "backing off must be allowed"
+        hw.trigger_limit("X", "+", False)
+        mc._check_limits()
+        mc._check_limits()
+        assert state.limit_block_x == 0
+        assert self._jog_x(hw, mc, 10) > 0
+
+    def test_single_switch_blocks_direction_of_travel(self, hw_state):
+        """One switch per axis (on the + pin) also stops Z- motion into it."""
+        hw, state = hw_state
+        guard = LimitGuard(hw)
+        assert guard.z_step(-20) == -20
+        hw.trigger_limit("Z", "+", True)
+        assert guard.z_step(-20) == 0
+        assert guard.z_step(20) == 20
+        assert state.limit_block_z == -1
+
+    def test_hit_before_any_motion_blocks_both(self, hw_state):
+        hw, state = hw_state
+        hw.trigger_limit("X", "+", True)
+        guard = LimitGuard(hw)
+        assert guard.x_step(5) == 0 and guard.x_step(-5) == 0
+        assert state.limit_block_x == 2
+
+    def test_long_direct_move_stops_mid_way(self, hw_state):
+        """Mode moves (threading/profile/radius) call z_step directly."""
+        hw, state = hw_state
+        real_step = hw.z_step
+
+        def step(n):
+            real_step(n)
+            if hw.z_steps_issued >= 100:
+                hw.trigger_limit("Z", "+", True)
+        hw.z_step = step
+        guard = LimitGuard(hw)
+        sent = guard.z_step(1000)
+        assert 100 <= sent < 100 + 16 + 1
+        assert hw.z_steps_issued == sent
+
+    def test_pulse_train_aborted_and_dro_corrected(self, hw_state):
+        hw, state = hw_state
+        state.jog_ratio_z = 1.0
+        thw = _TrainHw(hw)
+        mc = MotionController(thw)
+        mc._z_enc_old = hw.get_z_encoder()
+        hw.simulate_z_encoder(cfg.Z_ENC_CNT_PER_REV)
+        for _ in range(200):
+            mc._check_limits()
+            mc._process_z_handwheel()
+            time.sleep(0.0005)
+        assert thw.z_train_busy()
+        hw.trigger_limit("Z", "+", True)
+        mc._check_limits()
+        mc._process_z_handwheel()
+        assert thw.aborted >= 1
+        assert state.limit_block_z == 1
+        queued = sum(c for c, *_ in thw.segs)
+        assert state.mtr_pos_z < queued, "discarded pulses must come off the DRO"
+        n = len(thw.segs)
+        hw.simulate_z_encoder(50)
+        for _ in range(20):
+            mc._check_limits()
+            mc._process_z_handwheel()
+        assert len(thw.segs) == n, "no new pulses toward the limit"
 
 
 class TestJogRatio:

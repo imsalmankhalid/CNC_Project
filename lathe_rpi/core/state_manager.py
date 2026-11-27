@@ -66,6 +66,9 @@ class MachineState:
     # these; motion on that axis is blocked while True and the UI alarms.
     limit_z: bool = False
     limit_x: bool = False
+    # Direction refused after a limit hit (core/limit_guard.py): 0 none, +1/-1, 2 both.
+    limit_block_z: int = 0
+    limit_block_x: int = 0
 
     # ── Emergency stop ────────────────────────────────────────────────────
     estop: bool = False
@@ -103,6 +106,11 @@ class MachineState:
 
     def unit_label(self) -> str:
         return "mm" if self.unit_mm else "in"
+
+    def limit_blocks(self, axis: str, direction: int) -> bool:
+        """True if a limit hit forbids moving *axis* ('x'/'z') in *direction*."""
+        block = self.limit_block_z if axis == "z" else self.limit_block_x
+        return block == 2 or (block != 0 and block == direction)
 
 
 # ── Singleton ─────────────────────────────────────────────────────────────────

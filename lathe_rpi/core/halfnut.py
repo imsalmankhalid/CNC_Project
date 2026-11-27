@@ -161,7 +161,7 @@ class HalfNutController:
         while self._running:
             if not hw.read_halfnut():
                 break
-            if (state.limit_z_plus if forward else state.limit_z_minus):
+            if state.limit_blocks("z", direction):
                 hw.z_train_abort()
                 aborted = True
                 break
@@ -231,7 +231,7 @@ class HalfNutController:
         while self._running:
             if not self._hw.read_halfnut():
                 break
-            if (state.limit_z_plus if direction > 0 else state.limit_z_minus):
+            if state.limit_blocks("z", direction):
                 break
 
             # Wait for the next scheduled step time (sleep, then spin the tail)

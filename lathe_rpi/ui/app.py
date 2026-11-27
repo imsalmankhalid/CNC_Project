@@ -27,6 +27,7 @@ from ui.screens.profile_screen import ProfileScreen
 from ui.screens.radius_screen import RadiusScreen
 
 from core.state_manager import get_state
+from core.limit_guard import LimitGuard
 from core.motion_controller import MotionController
 from core.spindle import SpindleMonitor
 from core.halfnut import HalfNutController
@@ -92,8 +93,9 @@ class MainWindow(QMainWindow):
         else:
             self.resize(cfg.DISPLAY_WIDTH, cfg.DISPLAY_HEIGHT)
 
-        # Hardware – accept injected interface (for testing/demo) or auto-detect
-        self._hw = hw if hw is not None else _create_hardware()
+        # Hardware – accept injected interface (for testing/demo) or auto-detect.
+        # Every motion user gets the limit-guarded HAL.
+        self._hw = LimitGuard(hw if hw is not None else _create_hardware())
 
         # Core services
         self._state    = get_state()

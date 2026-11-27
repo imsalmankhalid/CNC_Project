@@ -14,6 +14,9 @@ CALIB seg      one per handwheel movement (ends after CALIB_IDLE_S without
                configured encoder counts per rev.
 CALIB zero     each time ZERO X / ZERO Z is pressed: DRO and positions at
                that moment.
+VIB seg        one per Z hardware-jog movement: hand speed vs commanded step
+               rate, rate at the final stop, pulse-queue underruns (motor
+               starved mid-move) and the longest motion-loop stall.
 
 Typical use: press ZERO, turn the handwheel exactly 1 rev, wait ~1 s, read the
 dial indicator and note it with the time.  Match it to the CALIB seg line.
@@ -160,3 +163,80 @@ class CalibRecorder:
             d_steps / d_enc if d_enc else 0.0, disp, unit, mm_moved,
             mm_moved / _MM_PER_IN, jog, seg["t_change"] - seg["t0"],
             c["enc_per_rev"])
+
+
+class ZJogTrace:
+    """Per-movement statistics of the Z hardware jog follower ("VIB seg")."""
+
+    _WIN_S = 0.05   # window for measuring hand speed
+
+    def __init__(self) -> None:
+        self.enabled = bool(getattr(cfg, "CALIB_TRACE", True))
+        if self.enabled:
+            _ensure_file_handler()
+            log.setLevel(logging.INFO)
+        self._s: dict | None = None
+        self._t_call: float | None = None
+        self._enc_last: int | None = None
+
+    def tick(self, now: float, enc: int, owed: float, spc: float) -> None:
+        """Call on every follower pass (spc = motor steps per encoder count)."""
+        if not self.enabled:
+            return
+        s, last = self._s, self._enc_last
+        self._enc_last = enc
+        if s is not None:
+            s["loop_max"] = max(s["loop_max"], now - self._t_call)
+        self._t_call = now
+        if last is not None and enc != last:
+            if s is None:
+                s = self._s = {"t0": now, "enc0": last, "steps": 0, "hand_max": 0.0,
+                               "rate_max": 0.0, "sat_s": 0.0, "owed_max": 0.0,
+                               "dropped": 0.0, "under_n": 0, "under_max": 0.0,
+                               "stops": [], "rev": 0, "loop_max": 0.0,
+                               "w_t": now, "w_enc": last}
+            s["t_chg"] = now
+        if s is None:
+            return
+        s["owed_max"] = max(s["owed_max"], abs(owed))
+        if now - s["w_t"] >= self._WIN_S:
+            hand = abs(enc - s["w_enc"]) * spc / (now - s["w_t"])
+            s["hand_max"] = max(s["hand_max"], hand)
+            s["w_t"], s["w_enc"] = now, enc
+        if now - s["t_chg"] >= cfg.CALIB_IDLE_S and abs(owed) < 1:
+            self._finish(enc)
+
+    def queued(self, count: int, rate: float, underrun_s: float, reversed_: bool) -> None:
+        s = self._s
+        if s is None:
+            return
+        s["steps"] += count
+        s["rate_max"] = max(s["rate_max"], rate)
+        if rate >= cfg.MAX_STEP_RATE_SPS - 1:
+            s["sat_s"] += count / rate
+        if underrun_s > 0.002:
+            s["under_n"] += 1
+            s["under_max"] = max(s["under_max"], underrun_s)
+        s["rev"] += int(reversed_)
+
+    def dropped(self, steps: float) -> None:
+        if self._s is not None:
+            self._s["dropped"] += abs(steps)
+
+    def stopped(self, rate: float) -> None:
+        """The pulse train ran out with nothing owed; *rate* = its last step rate."""
+        if self._s is not None and rate > 0:
+            self._s["stops"].append(rate)
+
+    def _finish(self, enc: int) -> None:
+        s, self._s = self._s, None
+        stops = s["stops"]
+        log.info(
+            "VIB seg axis=Z d_enc=%+d steps=%d dur=%.2fs hand_peak_sps=%.0f "
+            "rate_peak_sps=%.0f at_max_s=%.2f owed_max=%.0f dropped=%.0f "
+            "stops=%d hard_stops=%d last_stop_sps=%.0f underruns=%d "
+            "underrun_max_ms=%.1f loop_max_ms=%.1f reversals=%d",
+            enc - s["enc0"], s["steps"], s["t_chg"] - s["t0"], s["hand_max"],
+            s["rate_max"], s["sat_s"], s["owed_max"], s["dropped"], len(stops),
+            sum(1 for r in stops if r > 1000), stops[-1] if stops else 0.0,
+            s["under_n"], s["under_max"] * 1e3, s["loop_max"] * 1e3, s["rev"])

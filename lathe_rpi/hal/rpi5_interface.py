@@ -345,7 +345,13 @@ class Rpi5Interface(HardwareInterface):
 
     def z_train_abort(self) -> None:
         lg, h = self._lgpio()
-        lg.tx_pulse(h, cfg.GPIO_Z_STEP, 0, 0, 0, 0)
+        # lgpio raises 'bad PWM micros' if the queue is already idle.
+        if lg.tx_busy(h, cfg.GPIO_Z_STEP, lg.TX_PWM) != 1:
+            return
+        try:
+            lg.tx_pulse(h, cfg.GPIO_Z_STEP, 0, 0, 0, 0)
+        except lg.error:
+            pass
 
     @staticmethod
     def _busy_wait(seconds: float) -> None:

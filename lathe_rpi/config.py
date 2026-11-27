@@ -168,6 +168,10 @@ LIMITS_ENABLED   = True
 #   False = Normally-Open (NO)  – open at rest, CLOSES (to GND) when hit.
 # The fitted switches on this machine are NC.
 LIMIT_NORMALLY_CLOSED = True
+# After a limit hit the motor stops and the direction it was moving is blocked
+# (backing off is allowed).  The block clears once the switch has been
+# released for this long (s), so contact bounce cannot unblock it.
+LIMIT_RELEASE_S = 0.10
 
 # Audible alert when a limit switch is hit (best-effort; needs a working audio
 # output on the Pi).  The on-screen red flashing warning always shows.
@@ -197,7 +201,7 @@ DIR_SETTLE_US   = 50         # wait after a direction change before stepping
 # When True the Pi 5 HAL emits debug logs (encoder/pot/step/button activity)
 # so hardware wiring can be verified against the display.  Can also be enabled
 # at runtime with the environment variable  LATHE_DEBUG_HAL=1
-DEBUG_HAL       = True
+DEBUG_HAL       = False      # True floods the log (encoder/pot lines) and adds motion jitter
 # Per-step log lines (every STEP pulse / motor count).  Very slow at jog speeds,
 # so leave False unless you are debugging individual steps.
 DEBUG_STEP_LOG  = False
@@ -216,7 +220,7 @@ CALIB_IDLE_S     = 1.0     # no encoder change for this long = movement finished
 LOG_TO_CONSOLE  = True                 # echo logs to the terminal / stderr
 LOG_TO_FILE     = True                 # also write logs to LOG_FILE
 LOG_FILE        = "logs/lathe.log"     # path (relative to project dir) or absolute
-LOG_LEVEL       = "DEBUG"               # "DEBUG" | "INFO" | "WARNING" | "ERROR"
+LOG_LEVEL       = "INFO"                # "DEBUG" | "INFO" | "WARNING" | "ERROR"
                                        # (forced to DEBUG when DEBUG_HAL/env is on)
 LOG_MAX_BYTES   = 8_000_000            # rotate the log file after ~8 MB
 LOG_BACKUP_COUNT = 3                   # keep this many rotated log files
