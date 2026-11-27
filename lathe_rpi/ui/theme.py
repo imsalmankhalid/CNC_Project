@@ -180,6 +180,19 @@ QPushButton#mode_btn {{
     font-size: 15px;
 }}
 
+QPushButton#dir_toggle {{
+    min-height: 40px;
+    font-size: 15px;
+    border-radius: 6px;
+    padding: 0 10px;
+}}
+
+QPushButton#dir_toggle:checked {{
+    background-color: {CLR_AMBER};
+    color: {CLR_BG};
+    border-color: {CLR_AMBER};
+}}
+
 QPushButton#danger_btn {{
     background-color: #3a0010;
     color: {CLR_RED};

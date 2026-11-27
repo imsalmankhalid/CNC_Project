@@ -56,6 +56,21 @@ def load_jog_ratio(axis: str) -> float:
 def save_jog_ratio(axis: str, ratio: float) -> None:
     data = _read()
     data[f"jog_ratio_{axis}"] = round(float(ratio), 3)
+    _write(data)
+
+
+def load_x_dir_invert() -> bool:
+    raw = _read().get("x_dir_invert")
+    return cfg.X_DIR_INVERT if raw is None else bool(raw)
+
+
+def save_x_dir_invert(invert: bool) -> None:
+    data = _read()
+    data["x_dir_invert"] = bool(invert)
+    _write(data)
+
+
+def _write(data: dict) -> None:
     path = _path()
     tmp = path + ".tmp"
     try:

@@ -142,6 +142,16 @@ File: `/home/cnc/CNC_Project/Z Motor..xml` (untracked; 500 KB). Drive `CPM-SDSK-
 
 ## Change history (newest first)
 
+### 2026-11-27 14:40 – X motor direction toggle  *(not committed; previous work committed as "Limit hard stop on all motion paths …")*
+- Operator: "add a toggle switch to flip X axis motor direction when needed … in the X axis box under the value display".
+- `state.x_dir_invert` (default `cfg.X_DIR_INVERT = False`), button **X MOTOR DIR: NORMAL / REVERSED** (amber when reversed) under the X
+  DRO value in `ui/screens/main_screen.py`; saved immediately to `user_settings.json` (`x_dir_invert`) and restored at start-up.
+- The flip is applied in `LimitGuard.x_step` (`_x_raw`): only the physical motor sense is reversed. The DRO (`mtr_pos_x`), limit-direction
+  logic and handwheel sense stay logical, so after flipping the DRO still counts up when the handwheel turns up. Z is untouched.
+  All X paths (jog, threading/profile/radius) go through the guard. The calibration tool talks to the HAL directly and is not affected.
+- After flipping, the carriage position no longer matches the DRO: press ZERO X.
+- Tests: `TestXDirectionFlip` (test_motion.py), `TestXDirectionToggle` (test_ui_visual.py). Not run (operator rule); UI rendered offscreen and checked by eye.
+
 ### 2026-11-27 14:15 – Fix: Z limit crashed the motion thread; half-nut UI restored  *(not committed)*
 - Operator (verbatim): "halfnut engaged/release and the direction of halfnut is no more available on UI", "the X limits swicth works
   fine, like it's hit the motor stopped and when released the station is back on", "with Z when they hit the UI keeps on informing

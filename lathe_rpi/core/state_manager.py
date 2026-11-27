@@ -52,6 +52,9 @@ class MachineState:
     jog_ratio_x: float = cfg.JOG_RATIO_DEFAULT
     jog_ratio_z: float = cfg.JOG_RATIO_DEFAULT
 
+    # True = X motor runs opposite to the DRO / handwheel sense (UI toggle).
+    x_dir_invert: bool = cfg.X_DIR_INVERT
+
     # ── Mode ──────────────────────────────────────────────────────────────
     # 0=standard DRO  1=thread  2=(reserved)  3=profile  4=radius  999=menu
     mode: int = 0

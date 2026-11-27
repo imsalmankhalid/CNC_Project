@@ -29,7 +29,9 @@ from ui.theme import (
     CLR_TEXT_DIM, STYLESHEET,
 )
 import config as cfg
-from core.settings_store import load_jog_ratio, save_jog_ratio
+from core.settings_store import (
+    load_jog_ratio, load_x_dir_invert, save_jog_ratio, save_x_dir_invert,
+)
 from core.calib_log import log_zero
 from core.state_manager import get_state
 
@@ -63,6 +65,7 @@ class MainScreen(QWidget):
         # Restore the jog ratios saved on the previous run.
         self._state.jog_ratio_x = load_jog_ratio("x")
         self._state.jog_ratio_z = load_jog_ratio("z")
+        self._state.x_dir_invert = load_x_dir_invert()
 
         # Slider drags save after a short pause (avoids a write per tick).
         self._jog_save_timer = QTimer(self)
@@ -146,10 +149,19 @@ class MainScreen(QWidget):
         layout.addWidget(x_unit,     0, 2, Qt.AlignLeft | Qt.AlignVCenter)
         layout.addWidget(self._x_mem, 0, 3, Qt.AlignCenter)
 
+        # X motor direction toggle (checked = reversed)
+        self._x_dir_btn = QPushButton()
+        self._x_dir_btn.setObjectName("dir_toggle")
+        self._x_dir_btn.setCheckable(True)
+        self._x_dir_btn.setChecked(self._state.x_dir_invert)
+        self._x_dir_btn.toggled.connect(self._on_x_dir_toggled)
+        self._sync_x_dir_text()
+        layout.addWidget(self._x_dir_btn, 1, 1, 1, 3, Qt.AlignRight | Qt.AlignVCenter)
+
         # Horizontal divider
         sep = QFrame()
         sep.setFrameShape(QFrame.HLine)
-        layout.addWidget(sep, 1, 0, 1, 4)
+        layout.addWidget(sep, 2, 0, 1, 4)
 
         # Z axis row
         z_axis = QLabel("Z")
@@ -162,10 +174,10 @@ class MainScreen(QWidget):
         self._z_mem.setObjectName("dro_mem_label")
         self._z_mem.setAlignment(Qt.AlignCenter)
 
-        layout.addWidget(z_axis,     2, 0, Qt.AlignLeft | Qt.AlignVCenter)
-        layout.addWidget(self._z_val, 2, 1, Qt.AlignRight | Qt.AlignVCenter)
-        layout.addWidget(z_unit,     2, 2, Qt.AlignLeft | Qt.AlignVCenter)
-        layout.addWidget(self._z_mem, 2, 3, Qt.AlignCenter)
+        layout.addWidget(z_axis,     3, 0, Qt.AlignLeft | Qt.AlignVCenter)
+        layout.addWidget(self._z_val, 3, 1, Qt.AlignRight | Qt.AlignVCenter)
+        layout.addWidget(z_unit,     3, 2, Qt.AlignLeft | Qt.AlignVCenter)
+        layout.addWidget(self._z_mem, 3, 3, Qt.AlignCenter)
 
         layout.setColumnStretch(1, 10)
         self._x_unit_lbl = x_unit
@@ -363,6 +375,17 @@ class MainScreen(QWidget):
         """Persist operator settings (also called on application close)."""
         save_jog_ratio("x", self._state.jog_ratio_x)
         save_jog_ratio("z", self._state.jog_ratio_z)
+        save_x_dir_invert(self._state.x_dir_invert)
+
+    def _sync_x_dir_text(self) -> None:
+        self._x_dir_btn.setText(
+            "X MOTOR DIR: REVERSED" if self._x_dir_btn.isChecked()
+            else "X MOTOR DIR: NORMAL")
+
+    def _on_x_dir_toggled(self, checked: bool) -> None:
+        self._state.x_dir_invert = checked
+        self._sync_x_dir_text()
+        save_x_dir_invert(checked)
 
     def _on_halfnut_dir(self, sign: int) -> None:
         self._state.halfnut_dir = sign

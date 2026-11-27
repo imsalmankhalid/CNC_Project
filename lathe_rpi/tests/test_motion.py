@@ -133,6 +133,42 @@ class TestXHandwheel:
         assert state.mtr_pos_x != 0
 
 
+class TestXDirectionFlip:
+    """The X toggle reverses the motor only; DRO position stays logical."""
+
+    def test_jog_flips_motor_but_not_dro(self, hw_state):
+        hw, state = hw_state
+        mc = MotionController(hw)
+        mc._x_enc_old = hw.get_x_encoder()
+        hw.simulate_x_encoder(20)
+        mc._process_x_handwheel()
+        normal_motor, normal_dro = hw.x_steps_issued, state.mtr_pos_x
+        assert normal_motor > 0
+
+        state.x_dir_invert = True
+        hw.simulate_x_encoder(20)
+        mc._process_x_handwheel()
+        assert state.mtr_pos_x > normal_dro, "DRO still follows the handwheel"
+        assert hw.x_steps_issued < normal_motor, "motor now runs the other way"
+
+    def test_direct_moves_and_z_are_flipped_correctly(self, hw_state):
+        hw, state = hw_state
+        guard = LimitGuard(hw)
+        state.x_dir_invert = True
+        assert guard.x_step(10) == 10          # logical steps reported
+        assert hw.x_steps_issued == -10        # physical motor reversed
+        guard.z_step(10)
+        assert hw.z_steps_issued == 10, "Z must not be affected"
+
+    def test_setting_is_saved_and_loaded(self):
+        from core.settings_store import load_x_dir_invert, save_x_dir_invert
+        assert load_x_dir_invert() is cfg.X_DIR_INVERT
+        save_x_dir_invert(True)
+        assert load_x_dir_invert() is True
+        save_x_dir_invert(False)
+        assert load_x_dir_invert() is False
+
+
 class TestLimitSwitchPolling:
     """Limit switch state is reflected in MachineState."""
 

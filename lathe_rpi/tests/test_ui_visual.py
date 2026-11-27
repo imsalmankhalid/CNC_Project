@@ -536,6 +536,26 @@ class TestLimitSwitches:
         assert window._main_screen._lim_zp.objectName() == "limit_ok"
 
 
+class TestXDirectionToggle:
+
+    def test_toggle_flips_state_and_text(self, window, qtbot):
+        ms = window._main_screen
+        btn = ms._x_dir_btn
+        assert not btn.isChecked() and not window._state.x_dir_invert
+        assert "NORMAL" in btn.text()
+        btn.click()
+        assert window._state.x_dir_invert is True
+        assert "REVERSED" in btn.text()
+        btn.click()
+        assert window._state.x_dir_invert is False
+
+    def test_toggle_sits_under_x_value_above_z(self, window, qtbot):
+        ms = window._main_screen
+        assert ms._x_dir_btn.isVisible()
+        assert ms._x_val.geometry().bottom() <= ms._x_dir_btn.geometry().top()
+        assert ms._x_dir_btn.geometry().bottom() <= ms._z_val.geometry().top()
+
+
 class TestHalfNutDirectionSelector:
 
     def test_selector_sets_state(self, window, qtbot):

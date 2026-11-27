@@ -27,6 +27,8 @@ X_ENC_CNT_PER_REV = 125      # measured 11-22 15:13: 124-125 counts per handwhee
 X_MTR_CNT_PER_REV = 800
 # Measured motor steps per mm of REAL cross-slide travel (None = derive from above).
 X_STEPS_PER_MM_CAL = 183.3   # measured 11-22 15:24 (dial vs logged steps, 182-184); X now ~99%
+# Default X motor direction; the on-screen X DIR toggle overrides it (saved in user_settings.json).
+X_DIR_INVERT = False
 
 # ── Spindle limits ──────────────────────────────────────────────────────────
 SPNDL_RPM_MAX     = 2060.0

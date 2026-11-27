@@ -106,7 +106,11 @@ class LimitGuard:
         return self._move("z", counts, self._hw.z_step)
 
     def x_step(self, counts: int) -> int:
-        return self._move("x", counts, self._hw.x_step)
+        return self._move("x", counts, self._x_raw)
+
+    def _x_raw(self, counts: int) -> None:
+        # DRO and limit logic stay logical; only the motor sense is flipped.
+        self._hw.x_step(-counts if self._state.x_dir_invert else counts)
 
     def z_train_queue(self, count: int, period_us: int, forward: bool = True) -> bool:
         d = 1 if forward else -1
