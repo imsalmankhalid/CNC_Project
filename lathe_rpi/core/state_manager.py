@@ -81,6 +81,14 @@ class MachineState:
     # ── Emergency stop ────────────────────────────────────────────────────
     estop: bool = False
 
+    # ── Job shown on the DRO screen (half-nut feed, GO TO move) ───────────
+    job_text: str = ""          # "" = nothing running
+    job_frac: float = -1.0      # 0..1 done, -1 = unknown (feed without a Z-stop)
+    job_eta_s: float = -1.0     # seconds left, -1 = unknown
+    job_result: str = ""        # how the last job ended: target / lever / estop / limit / abort
+    # Z motor position where the last half-nut feed started ("return to start of cut").
+    cut_start_z: int | None = None
+
     # ── Internal lock for multi-field atomic updates ──────────────────────
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 

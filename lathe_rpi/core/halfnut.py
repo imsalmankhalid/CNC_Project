@@ -104,8 +104,19 @@ class HalfNutController:
         try:
             self._feed()
         finally:
+            st = self._state
+            st.job_text, st.job_frac, st.job_eta_s = "", -1.0, -1.0
             self._state.auto_motion = False
             self._running = False
+
+    def _report(self, moved: int, move_dist: int, feed_mm: float, to_stop: bool) -> None:
+        """Progress of the running feed for the DRO screen."""
+        st = self._state
+        if to_stop and move_dist > 0:
+            st.job_frac = min(1.0, moved / move_dist)
+            st.job_eta_s = (move_dist - moved) / cfg.Z_STEPS_PER_MM / max(feed_mm, 1e-6) * 60.0
+        else:
+            st.job_frac = st.job_eta_s = -1.0
 
     def _feed(self) -> None:
         """
@@ -129,6 +140,11 @@ class HalfNutController:
             move_dist = ahead
         else:
             move_dist = cfg.Z_MAX_MTR_CNT
+        self._to_stop = mem_stop < 999_999 and ahead > 0
+        state.cut_start_z = temp_mtr_z
+        state.job_result = ""
+        state.job_text = "FEED \u2192 Z-STOP" if self._to_stop else "HALF-NUT FEED"
+        self._report(0, move_dist, feed_mm, self._to_stop)
 
         if getattr(self._hw, "supports_z_pulse_train", False):
             actual_moved = self._run_pulse_train(
@@ -155,6 +171,7 @@ class HalfNutController:
             stop = "lever"
         else:
             stop = "abort"
+        state.job_result = stop
         log.info(KV("halfnut.feed", feed_set=feed_mm, target=move_dist, moved=actual_moved,
                      s=dt, stop=stop,
                      feed=actual_moved / cfg.Z_STEPS_PER_MM / dt * 60.0 if dt else 0.0))
@@ -216,6 +233,7 @@ class HalfNutController:
                 queued += count
 
             state.mtr_pos_z = base_z + direction * sent_estimate(now)
+            self._report(sent_estimate(now), move_dist, feed_mm, getattr(self, "_to_stop", False))
 
             if queued >= move_dist and not hw.z_train_busy():
                 break
@@ -291,6 +309,7 @@ class HalfNutController:
 
             # Keep the DRO moving during the feed
             state.mtr_pos_z = base_z + direction * actual_moved
+            self._report(actual_moved, move_dist, feed_mm, getattr(self, "_to_stop", False))
 
             if actual_moved >= move_dist:
                 break
