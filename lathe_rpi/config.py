@@ -121,8 +121,8 @@ Z_BUF_MULT        = 0.3      # buffer fraction  (~1/3 of enc counts/rev)
 def recompute_derived() -> None:
     """Rebuild every constant derived from the *_STEPS_PER_MM_CAL, *_ENC_CNT_PER_REV
     and *_HANDWHEEL values.  Call it after changing any of them at run time."""
-    global Z_PITCH, Z_COUNT_ADJUST, Z_COUNT_ADJ_INV, Z_MAX_MTR_CNT
-    global X_PITCH, X_COUNT_ADJUST, X_COUNT_ADJ_INV, Z_MAX_ENC_BUF, Z_MAX_VEL
+    global Z_PITCH, Z_COUNT_ADJUST, Z_COUNT_ADJ_INV, Z_MAX_MTR_CNT, Z_STEPS_PER_MM
+    global X_PITCH, X_COUNT_ADJUST, X_COUNT_ADJ_INV, X_STEPS_PER_MM, Z_MAX_ENC_BUF, Z_MAX_VEL
 
     # Effective mm of travel per motor rev: from the measurement when set.
     Z_PITCH = (Z_MTR_CNT_PER_REV / Z_STEPS_PER_MM_CAL if Z_STEPS_PER_MM_CAL
@@ -137,10 +137,24 @@ def recompute_derived() -> None:
     X_COUNT_ADJ_INV = 1.0 / X_COUNT_ADJUST
 
     Z_MAX_ENC_BUF = Z_BUF_MULT * Z_ENC_CNT_PER_REV
+    Z_STEPS_PER_MM = Z_MTR_CNT_PER_REV / Z_PITCH     # derived; *_STEPS_PER_MM_CAL is the input
+    X_STEPS_PER_MM = X_MTR_CNT_PER_REV / X_PITCH
     Z_MAX_VEL = Z_MAX_HW_VEL * Z_HANDWHEEL * 60.0   # mm/min
 
 
 recompute_derived()
+
+# Highest STEP rate the Pi 5 software-timed output sustains (50 µs pulse + 50 µs gap).
+MAX_STEP_RATE_HZ  = 10_000
+
+# ── Live work view (ui/work_view.py) on the thread / profile / radius screens ──
+# False = the view is not created at all (module not even imported): zero CPU/RAM.
+# True  = shown; tap it to pause (stops its timer, frees its image).  It also pauses
+# itself if frames exceed ANIMATION_MAX_FRAME_MS while the machine moves (GIL shared
+# with the motion threads).  Decide on the Pi with `python demo.py --bench`.
+ANIMATION_ENABLED     = False
+ANIMATION_FPS         = 10
+ANIMATION_MAX_FRAME_MS = 8.0
 
 # ── GPIO pin assignments (BCM numbering) ────────────────────────────────────
 # Encoders (must be on interrupt-capable pins)
@@ -256,4 +270,5 @@ LOG_BACKUP_COUNT = 3                   # keep this many rotated log files
 # ── Display ────────────────────────────────────────────────────────────────
 DISPLAY_WIDTH   = 800
 DISPLAY_HEIGHT  = 480
+DEFAULT_UNIT_MM = False       # DRO unit at start-up: False = inch, True = mm
 FULLSCREEN      = True        # True = fills touchscreen on RPi; use 'python main.py --windowed' for desktop

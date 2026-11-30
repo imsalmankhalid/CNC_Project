@@ -4,6 +4,7 @@ Tests for Standard Mode – button handling, memory, units, Z-stop.
 
 import time
 import pytest
+import config as cfg
 from modes.standard_mode import StandardMode
 from core.state_manager import get_state
 
@@ -62,11 +63,11 @@ class TestStandardModeButtons:
         hw, state = hw_state
         sm = StandardMode(hw)
         sm.enter()
-        assert state.unit_mm is True
+        assert state.unit_mm is cfg.DEFAULT_UNIT_MM
         sm._handle_release(3, 0.2)
-        assert state.unit_mm is False
+        assert state.unit_mm is (not cfg.DEFAULT_UNIT_MM)
         sm._handle_release(3, 0.2)
-        assert state.unit_mm is True
+        assert state.unit_mm is cfg.DEFAULT_UNIT_MM
 
     def test_btn3_medium_sets_zstop(self, hw_state):
         hw, state = hw_state

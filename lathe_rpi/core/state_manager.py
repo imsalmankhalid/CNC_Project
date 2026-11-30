@@ -32,7 +32,7 @@ class MachineState:
     mem_stop_z: List[int] = field(default_factory=lambda: [999_999, 999_999, 999_999])
 
     # ── Units ─────────────────────────────────────────────────────────────
-    unit_mm: bool = True        # True=mm display, False=inch display
+    unit_mm: bool = cfg.DEFAULT_UNIT_MM   # True=mm display, False=inch display
 
     # ── Spindle ───────────────────────────────────────────────────────────
     spindle_rpm: float = 0.0
@@ -51,9 +51,17 @@ class MachineState:
     jog_ratio_x: float = cfg.JOG_X_RATIO_DEFAULT
     jog_ratio_z: float = cfg.JOG_Z_RATIO_DEFAULT
 
+    # Handwheel direction per axis: True = the axis moves opposite to the wheel.
+    invert_x: bool = False
+    invert_z: bool = False
+
     # True while another component (the auto-calibration screen) drives the
     # motors itself; the handwheel follower then only tracks the encoders.
     motion_hold: bool = False
+
+    # True while a mode (or the half-nut feed) drives the servos itself; handwheels
+    # and other movers must not step the motors meanwhile.
+    auto_motion: bool = False
 
     # ── Mode ──────────────────────────────────────────────────────────────
     # 0=standard DRO  1=thread  2=(reserved)  3=profile  4=radius  999=menu

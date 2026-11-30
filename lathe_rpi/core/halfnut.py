@@ -18,16 +18,20 @@ Key differences from Arduino version
 
 from __future__ import annotations
 
+import logging
 import math
 import threading
 import time
 from typing import TYPE_CHECKING
 
 import config as cfg
+from log_setup import KV
 from .state_manager import get_state
 
 if TYPE_CHECKING:
     from hal.hardware_interface import HardwareInterface
+
+log = logging.getLogger("core.halfnut")
 
 
 class HalfNutController:
@@ -47,6 +51,10 @@ class HalfNutController:
 
     # ── Public API ────────────────────────────────────────────────────────────
 
+    @property
+    def is_feeding(self) -> bool:
+        return self._running
+
     def poll(self) -> None:
         """
         Call this regularly (e.g. every 10 ms from the main loop).
@@ -54,6 +62,11 @@ class HalfNutController:
         """
         current = self._hw.read_halfnut()
         self._state.halfnut_engaged = current
+
+        # Other modes own the Z axis; tracking the lever avoids a feed on return.
+        if self._state.mode != 0 or self._state.auto_motion:
+            self._prev_lever = current
+            return
 
         if not current:
             self._prev_lever = False
@@ -86,11 +99,21 @@ class HalfNutController:
         self._feed_thread.start()
 
     def _feed_loop(self) -> None:
+        # The handwheel must not step Z mid-feed: the feed overwrites mtr_pos_z at the end.
+        self._state.auto_motion = True
+        try:
+            self._feed()
+        finally:
+            self._state.auto_motion = False
+            self._running = False
+
+    def _feed(self) -> None:
         """
         Mirror of Arduino zMotorFeed() while loop.
-        Runs until lever released, stop position reached, or limit triggered.
+        Runs until lever released, stop position reached, limit triggered or E-STOP.
         """
         state = self._state
+        t0 = time.monotonic()
         feed_mm = state.feed_rate_mm      # mm/min – snapshot at engage time
 
         # --- Snapshot positions for encoder reset after feed ---
@@ -121,7 +144,27 @@ class HalfNutController:
         with state.atomic():
             state.mtr_pos_z = temp_mtr_z + direction * actual_moved
 
-        self._running = False
+        dt = time.monotonic() - t0
+        if state.estop:
+            stop = "estop"
+        elif self._limit_hit(direction > 0):
+            stop = "limit"
+        elif actual_moved >= move_dist:
+            stop = "target"
+        elif not self._hw.read_halfnut():
+            stop = "lever"
+        else:
+            stop = "abort"
+        log.debug(KV("halfnut.feed", feed_set=feed_mm, target=move_dist, moved=actual_moved,
+                     s=dt, stop=stop,
+                     feed=actual_moved / cfg.Z_STEPS_PER_MM / dt * 60.0 if dt else 0.0))
+
+    def _limit_hit(self, forward: bool) -> bool:
+        """A limit in the direction of travel, or a whole-axis flag with no direction info."""
+        st = self._state
+        if st.limit_z_plus if forward else st.limit_z_minus:
+            return True
+        return st.limit_z and not (st.limit_z_plus or st.limit_z_minus)
 
     # ── Step generators ───────────────────────────────────────────────────────
 
@@ -152,7 +195,7 @@ class HalfNutController:
         while self._running:
             if not hw.read_halfnut():
                 break
-            if (state.limit_z_plus if forward else state.limit_z_minus):
+            if state.estop or self._limit_hit(forward):
                 hw.z_train_abort()
                 aborted = True
                 break
@@ -222,7 +265,7 @@ class HalfNutController:
         while self._running:
             if not self._hw.read_halfnut():
                 break
-            if (state.limit_z_plus if direction > 0 else state.limit_z_minus):
+            if state.estop or self._limit_hit(direction > 0):
                 break
 
             # Wait for the next scheduled step time (sleep, then spin the tail)

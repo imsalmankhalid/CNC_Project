@@ -127,12 +127,7 @@ class MotionController:
         while self._running:
             t_start = self._hw.micros()
 
-            if not self._state.estop and self._state.mode in (0, 3, 4):
-                if self._state.motion_hold:
-                    self._resync_encoders()
-                else:
-                    self._process_z_handwheel()
-                    self._process_x_handwheel()
+            self._handwheel_cycle()
 
             self._check_limits()
 
@@ -140,6 +135,15 @@ class MotionController:
             remaining = self.POLL_US - elapsed
             if remaining > 0:
                 time.sleep(remaining / 1_000_000)
+
+    def _handwheel_cycle(self) -> None:
+        st = self._state
+        if (not st.estop and not st.auto_motion and not st.motion_hold
+                and st.mode in (0, 1, 3, 4)):
+            self._process_z_handwheel()
+            self._process_x_handwheel()
+        else:
+            self._resync_encoders()   # drop wheel input instead of replaying it later
 
     def _resync_encoders(self) -> None:
         """Follow the encoders without stepping, so nothing jumps when the hold ends."""
@@ -199,7 +203,8 @@ class MotionController:
                       self._z_enc_old, enc_new, enc_new - self._z_enc_old,
                       self._z_enc_buf)
 
-        self._z_enc_buf += float(enc_new) - float(self._z_enc_old)
+        zs = -1.0 if self._state.invert_z else 1.0   # handwheel direction
+        self._z_enc_buf += zs * (float(enc_new) - float(self._z_enc_old))
 
         # Encoder counts per motor step, scaled by the operator's jog ratio.
         z_adj = cfg.Z_COUNT_ADJ_INV / self._jog_ratio("z")
@@ -278,7 +283,7 @@ class MotionController:
             enc_new2 = self._hw.get_z_encoder()
             self._z_enc_buf = (
                 self._z_enc_buf
-                + float(enc_new2) - float(enc_new)
+                + zs * (float(enc_new2) - float(enc_new))
                 - float(step_size) * z_adj
             )
             enc_new = enc_new2
@@ -306,7 +311,8 @@ class MotionController:
                       self._x_enc_old, enc_new, enc_new - self._x_enc_old,
                       self._x_enc_buf)
 
-        self._x_enc_buf += float(enc_new) - float(self._x_enc_old)
+        xs = -1.0 if self._state.invert_x else 1.0   # handwheel direction
+        self._x_enc_buf += xs * (float(enc_new) - float(self._x_enc_old))
 
         x_adj = cfg.X_COUNT_ADJ_INV / self._jog_ratio("x")
 
@@ -345,7 +351,7 @@ class MotionController:
             enc_new2 = self._hw.get_x_encoder()
             self._x_enc_buf = (
                 self._x_enc_buf
-                + float(enc_new2) - float(enc_new)
+                + xs * (float(enc_new2) - float(enc_new))
                 - float(step_size) * x_adj
             )
             enc_new = enc_new2

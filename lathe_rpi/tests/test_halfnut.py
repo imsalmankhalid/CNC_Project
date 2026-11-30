@@ -289,3 +289,38 @@ class TestHalfNutDirection:
         time.sleep(0.2)
         assert thal.dirs and not any(thal.dirs)
         assert state.mtr_pos_z == -thal.total_steps
+
+
+class TestHalfNutTraceAndInterlocks:
+    """Stop reasons in the trace and the handwheel lock-out while a feed runs."""
+
+    def test_trace_reports_stop_reason_and_feed(self, hw_state, trace):
+        hw, state = hw_state
+        state.feed_rate_mm = 1270.0
+        state.mem_stop_z[0] = 200
+        hn = HalfNutController(hw)
+        hw.set_halfnut(False)
+        hn.poll()                       # arm: lever seen released first
+        hw.set_halfnut(True)
+        hn.poll()
+        hn._feed_thread.join(5.0)
+        (rec,) = trace("halfnut.feed")
+        assert rec["stop"] == "target"
+        assert int(rec["moved"]) == int(rec["target"]) == 200 == state.mtr_pos_z
+        assert 0 < float(rec["feed"]) <= 1.1 * float(rec["feed_set"]), "feed faster than set"
+
+    @pytest.mark.parametrize("trip,reason", [("estop", "estop"), ("limit_z", "limit")])
+    def test_estop_and_axis_limit_stop_feed(self, hw_state, trace, trip, reason):
+        hw, state = hw_state
+        state.feed_rate_mm = 254.0
+        hn = HalfNutController(hw)
+        hw.set_halfnut(False)
+        hn.poll()
+        hw.set_halfnut(True)
+        hn.poll()
+        time.sleep(0.05)
+        assert state.auto_motion, "handwheel must be locked out while feeding"
+        setattr(state, trip, True)
+        hn._feed_thread.join(5.0)
+        assert not hn.is_feeding and not state.auto_motion
+        assert trace("halfnut.feed")[0]["stop"] == reason

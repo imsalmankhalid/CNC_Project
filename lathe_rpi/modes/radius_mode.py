@@ -12,10 +12,10 @@ from __future__ import annotations
 import math
 import threading
 import time
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, List, Optional
 
-from .base_mode import BaseMode
+from .base_mode import BaseMode, KV, log
 import config as cfg
 
 if TYPE_CHECKING:
@@ -36,13 +36,11 @@ class RadiusSetup:
     cut_depth_cnt:  int   = 0
     pass_current:   int   = 0
     pass_total:     int   = 0
+    pass_radii_mm:  List[float] = field(default_factory=list)   # tool-path radius per pass
 
 
 class RadiusMode(BaseMode):
     """Internal / external arc turning mode."""
-
-    # Angular interpolation resolution (degrees)
-    _ARC_STEP_DEG = 0.5
 
     def __init__(self, hw: "HardwareInterface") -> None:
         super().__init__(hw)
@@ -82,6 +80,7 @@ class RadiusMode(BaseMode):
     def confirm(self) -> None:
         s = self.setup
         st = self._state
+        self.fault = ""
 
         if self.step == 0:    # Arc type chosen
             self.step = 2
@@ -97,15 +96,20 @@ class RadiusMode(BaseMode):
             s.stock_rad_cnt = st.mtr_pos_x
             self.step = 10
         elif self.step == 10: # Set X retract
-            s.x_retract_cnt = st.mtr_pos_x
-            self.step = 13
+            if st.mtr_pos_x <= s.stock_rad_cnt:
+                self.fault = "Retract must be outside the stock OD"
+            else:
+                s.x_retract_cnt = st.mtr_pos_x
+                self.step = 13
         elif self.step == 13: # Arc radius entered
             self.step = 16
         elif self.step == 16: # Touch arc centre on Z axis
             s.arc_centre_z = st.mtr_pos_z
             s.arc_centre_x = st.mtr_pos_x
-            self._calc_arc_passes()
-            self.step = 20
+            if self._calc_arc_passes():
+                self.step = 20
+            else:
+                self.step = 13   # back to radius entry; fault explains why
         elif self.step == 20: # DOC confirmed → launch
             self.step = 30
             self._launch_arc()
@@ -118,9 +122,10 @@ class RadiusMode(BaseMode):
         elif self.step == 2:
             s.insert_type = min(s.insert_type + 1, 1)
         elif self.step == 13:
-            s.arc_radius_mm = round(s.arc_radius_mm + 0.5, 1)
+            s.arc_radius_mm = round(s.arc_radius_mm + self._unit_step_mm(0.5, 0.025), 4)
         elif self.step == 20:
-            s.cut_depth_cnt += int(0.05 * cfg.X_MTR_CNT_PER_REV / cfg.X_PITCH)
+            s.cut_depth_cnt += self._doc_step_cnt()
+            self._calc_arc_passes()
         self._notify()
 
     def select_prev(self) -> None:
@@ -130,18 +135,73 @@ class RadiusMode(BaseMode):
         elif self.step == 2:
             s.insert_type = max(s.insert_type - 1, 0)
         elif self.step == 13:
-            s.arc_radius_mm = max(1.0, round(s.arc_radius_mm - 0.5, 1))
+            s.arc_radius_mm = max(1.0, round(s.arc_radius_mm - self._unit_step_mm(0.5, 0.025), 4))
         elif self.step == 20:
-            s.cut_depth_cnt = max(1, s.cut_depth_cnt - int(0.05 * cfg.X_MTR_CNT_PER_REV / cfg.X_PITCH))
+            s.cut_depth_cnt = max(1, s.cut_depth_cnt - self._doc_step_cnt())
+            self._calc_arc_passes()
         self._notify()
 
-    # ── Geometry calculation ──────────────────────────────────────────────────
+    def _doc_step_cnt(self) -> int:
+        """One +/- step of the depth of cut in X counts (0.05 mm or 0.002 in)."""
+        return max(1, round(self._unit_step_mm(0.05, 0.002) * cfg.X_MTR_CNT_PER_REV / cfg.X_PITCH))
 
-    def _calc_arc_passes(self) -> None:
+    # ── Geometry calculation ──────────────────────────────────────────────────
+    #
+    # Arc centre (cz, cx) is the recorded DRO position (touch-point frame, see
+    # _path_centre).  The insert centre follows a path of radius R + r (external ball)
+    # or R - r (internal cove), as in Arduino 60_Radius.ino (arcRadDisp).  X grows
+    # outward from the axis.  With (pz, px) = (cz - r, cx - r) the commanded path is
+    #   external: z = pz + rp*cos(t), x = px + rp*sin(t), t = 0..90 deg
+    #   internal: z = pz + rp*cos(t), x = px - rp*sin(t), t = 0..180 deg
+
+    @property
+    def _external(self) -> bool:
+        return self.setup.arc_type == 1
+
+    def path_radius_mm(self) -> float:
         s = self.setup
-        r_mm   = s.arc_radius_mm
-        doc_mm = s.cut_depth_cnt * cfg.X_PITCH / cfg.X_MTR_CNT_PER_REV
-        s.pass_total = max(1, math.ceil(r_mm / doc_mm))
+        return s.arc_radius_mm + s.insert_rad_mm if self._external else s.arc_radius_mm - s.insert_rad_mm
+
+    def _path_centre(self, zc: float, xc: float) -> tuple[float, float]:
+        """Arc centre for the commanded (touch-point) position, in counts.
+
+        Touch-offs (OD from +X, face from +Z) put the DRO on the insert's touch point;
+        the insert centre is r further out on both axes, so the insert centre follows
+        R +/- r about the real centre when the touch point follows it about (cz-r, cx-r).
+        """
+        s = self.setup
+        return s.arc_centre_z - s.insert_rad_mm * zc, s.arc_centre_x - s.insert_rad_mm * xc
+
+    def _calc_arc_passes(self) -> bool:
+        """Fill pass_radii_mm (roughing first, finish last).  False if impossible."""
+        s = self.setup
+        x_mm = cfg.X_PITCH / cfg.X_MTR_CNT_PER_REV
+        rp = self.path_radius_mm()
+        doc = s.cut_depth_cnt * x_mm
+        stock_above_centre = (s.stock_rad_cnt - s.arc_centre_x) * x_mm
+        self.fault = ""
+        if rp <= 0:
+            self.fault = "Arc radius must be larger than the insert radius"
+            s.pass_radii_mm, s.pass_total = [], 0
+            return False
+
+        if self._external:
+            # Farthest stock corner from the centre, assuming the stock face is at the ball tip.
+            excess = math.hypot(rp, max(stock_above_centre, 0.0)) - rp
+            n = max(1, math.ceil(excess / doc))
+            radii = [rp + k * doc for k in range(n - 1, 0, -1)] + [rp]
+        else:
+            # Centre sits above the surface by `gap`; material depth at the bottom is rp - gap.
+            gap = max(0.0, -stock_above_centre)
+            n = max(1, math.ceil((rp - gap) / doc))
+            radii = [rp - k * doc for k in range(n - 1, 0, -1)] + [rp]
+
+        s.pass_radii_mm = radii
+        s.pass_total = len(radii)
+        log.debug(KV("radius.plan", type="ext" if self._external else "int", R=s.arc_radius_mm,
+                     ins=s.insert_rad_mm, rp=rp, doc=doc, stock_above=stock_above_centre,
+                     centre=[s.arc_centre_z, s.arc_centre_x], radii=radii))
+        return True
 
     # ── Arc execution ─────────────────────────────────────────────────────────
 
@@ -155,92 +215,71 @@ class RadiusMode(BaseMode):
         self._motion_thread.start()
 
     def _run_arc(self) -> None:
-        """
-        Traces a circular arc in the X-Z plane using angular interpolation.
-        For each rough pass, the effective radius is reduced by DOC until
-        the final finish pass cuts at the programmed radius.
-        """
         s = self.setup
         st = self._state
-        hw = self._hw
+        zc = cfg.Z_MTR_CNT_PER_REV / cfg.Z_PITCH
+        xc = cfg.X_MTR_CNT_PER_REV / cfg.X_PITCH
+        feed_mm = max(st.feed_rate_mm, cfg.FEED_RATE_MIN_MM)
+        span = math.pi / 2 if self._external else math.pi
+        x_dir = 1 if self._external else -1
+        pcz, pcx = self._path_centre(zc, xc)
 
-        r_mm        = s.arc_radius_mm
-        ins_r       = s.insert_rad_mm   # tool nose radius compensation
-        z_pitch     = cfg.Z_PITCH
-        x_pitch     = cfg.X_PITCH
-        z_mtr       = cfg.Z_MTR_CNT_PER_REV
-        x_mtr       = cfg.X_MTR_CNT_PER_REV
-        feed_mm     = st.feed_rate_mm
+        with self._auto_motion():
+            self._pass_actual = {}
+            for pass_idx, rp in enumerate(s.pass_radii_mm):
+                s.pass_current = pass_idx + 1
+                self._pass_begin()
+                self._move_to("X", s.x_retract_cnt)
+                self._move_to("Z", int(round(pcz + rp * zc)))
+                self._move_to("X", int(round(pcx)))
 
-        angle_step  = math.radians(self._ARC_STEP_DEG)
-        # Arc spans 90° for external (0→90°) or 180° for internal sphere
-        start_ang   = 0.0
-        end_ang     = math.pi / 2 if s.arc_type == 1 else math.pi
+                # Angle step small enough that neither axis moves more than ~1 count.
+                n = max(1, math.ceil(span * rp * max(zc, xc)))
+                t0, dist, r_mid = time.monotonic(), 0.0, 0.0
+                for i in range(1, n + 1):
+                    t = span * i / n
+                    mz = int(round(pcz + rp * math.cos(t) * zc)) - st.mtr_pos_z
+                    mx = int(round(pcx + x_dir * rp * math.sin(t) * xc)) - st.mtr_pos_x
+                    self._move("Z", mz)
+                    self._move("X", mx)
+                    # Pace on the true arc length: the 1-count stair steps are up to ~40% longer.
+                    dist = rp * t
+                    if i == n // 2:
+                        r_mid = self._radius_now(zc, xc)
+                    self._pace(t0, dist, feed_mm)
 
-        for pass_idx in range(s.pass_total):
-            if self._abort:
-                break
+                dt = time.monotonic() - t0
+                log.debug(KV("radius.pass", n=pass_idx + 1, of=s.pass_total, rp=rp, steps=n,
+                             r_mid=r_mid, r_end=self._radius_now(zc, xc),
+                             end_mm=[(st.mtr_pos_z - pcz) / zc, (st.mtr_pos_x - pcx) / xc],
+                             mm=dist, s=dt, feed=dist / dt * 60.0 if dt else 0.0, feed_set=feed_mm))
+                self._pass_end(pass_idx)
 
-            s.pass_current = pass_idx + 1
-            is_finish = (pass_idx == s.pass_total - 1)
-            pass_r_mm = r_mm if is_finish else r_mm - (s.pass_total - 1 - pass_idx) * (
-                s.cut_depth_cnt * x_pitch / x_mtr
-            )
+            self._move_to("X", s.x_retract_cnt)
 
-            # Retract X
-            hw.x_step(s.x_retract_cnt - st.mtr_pos_x)
-            with st.atomic():
-                st.mtr_pos_x = s.x_retract_cnt
-
-            # Move to arc start position (Z)
-            arc_start_z = s.arc_centre_z + int((pass_r_mm - ins_r) * z_mtr / z_pitch)
-            hz = arc_start_z - st.mtr_pos_z
-            hw.z_step(hz)
-            with st.atomic():
-                st.mtr_pos_z += hz
-
-            # Plunge X to arc surface
-            arc_start_x = s.arc_centre_x
-            hx = arc_start_x - st.mtr_pos_x
-            hw.x_step(hx)
-            with st.atomic():
-                st.mtr_pos_x += hx
-
-            # Trace arc
-            theta = start_ang
-            while theta <= end_ang and not self._abort:
-                z_off_mm = (pass_r_mm - ins_r) * math.cos(theta)
-                x_off_mm = (pass_r_mm - ins_r) * math.sin(theta)
-
-                z_target = s.arc_centre_z + int(z_off_mm * z_mtr / z_pitch)
-                x_target = s.arc_centre_x + int(x_off_mm * x_mtr / x_pitch)
-
-                hz = z_target - st.mtr_pos_z
-                hx = x_target - st.mtr_pos_x
-
-                if hz:
-                    hw.z_step(hz)
-                    with st.atomic():
-                        st.mtr_pos_z += hz
-                if hx:
-                    hw.x_step(hx)
-                    with st.atomic():
-                        st.mtr_pos_x += hx
-
-                # Feed delay based on arc step size
-                arc_step_mm = abs(pass_r_mm) * angle_step
-                step_delay  = arc_step_mm / feed_mm * 60.0
-                time.sleep(max(0.0, step_delay))
-
-                theta += angle_step
-
-        # Final retract
-        hw.x_step(s.x_retract_cnt - st.mtr_pos_x)
-        with st.atomic():
-            st.mtr_pos_x = s.x_retract_cnt
-
-        self.step = 40  # "Arc Complete"
+        self.step = 50 if self.fault else 40
         self._notify()
+
+    def pass_seconds(self, k: int) -> float:
+        s = self.setup
+        if k >= len(s.pass_radii_mm):
+            return 0.0
+        rp = s.pass_radii_mm[k]
+        feed = max(self._state.feed_rate_mm, cfg.FEED_RATE_MIN_MM)
+        span = math.pi / 2 if self._external else math.pi
+        zc = cfg.Z_MTR_CNT_PER_REV / cfg.Z_PITCH
+        rapid = rp * zc + 2 * abs(s.x_retract_cnt - s.arc_centre_x)
+        return span * rp / feed * 60.0 + rapid / cfg.MAX_STEP_RATE_HZ
+
+    def time_left(self) -> float:
+        s = self.setup
+        return self.time_left_s(max(s.pass_current - 1, 0), s.pass_total)
+
+    def _radius_now(self, zc: float, xc: float) -> float:
+        """Distance of the insert centre from the arc centre (mm) - should equal the pass radius."""
+        st = self._state
+        pcz, pcx = self._path_centre(zc, xc)
+        return math.hypot((st.mtr_pos_z - pcz) / zc, (st.mtr_pos_x - pcx) / xc)
 
     # ── UI properties ─────────────────────────────────────────────────────────
 

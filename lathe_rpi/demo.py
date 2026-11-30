@@ -234,28 +234,219 @@ class LatheDemo:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+#  Simulated machining jobs  (python demo.py --job thread|sphere|profile)
+# ─────────────────────────────────────────────────────────────────────────────
+
+XC = cfg.X_MTR_CNT_PER_REV / cfg.X_PITCH
+ZC = cfg.Z_MTR_CNT_PER_REV / cfg.Z_PITCH
+
+
+def setup_thread_job(tm, state, size="M10x1.5", length_mm=12.0) -> None:
+    """Threading job as if the wizard had been completed (axis at X=0)."""
+    from modes.threading_mode import THREAD_TABLE
+    s = tm.setup
+    s.size_idx = [t[0] for t in THREAD_TABLE].index(size)
+    s.tip_pos = int(round(THREAD_TABLE[s.size_idx][2] / 2 * XC))
+    s.c391_offset = s.tip_pos + int(round(cfg.THRD_C391 * XC))
+    tm._calc_thread_params()
+    s.x_retract, s.z_start, s.z_end = s.tip_pos + int(1.5 * XC), 0, -int(length_mm * ZC)
+    state.mtr_pos_x, state.mtr_pos_z = s.x_retract, 0
+    tm.step = 30
+
+
+def setup_sphere_job(rm, state) -> None:
+    s = rm.setup
+    s.arc_type, s.insert_type, s.insert_rad_mm, s.arc_radius_mm = 1, 1, 0.79375, 8.0
+    s.arc_centre_z, s.arc_centre_x = 0, 0                     # ball centred on the axis
+    s.stock_rad_cnt, s.x_retract_cnt = int(10 * XC), int(11.5 * XC)
+    s.cut_depth_cnt = int(0.6 * XC)
+    rm._calc_arc_passes()
+    state.mtr_pos_x, state.mtr_pos_z = s.x_retract_cnt, int(12 * ZC)
+    rm.step = 20
+
+
+def setup_profile_job(pm, state) -> None:
+    s = pm.setup
+    s.stock_od_mm = 20.0
+    s.stock_rad_cnt, s.x_retract_cnt = int(10 * XC), int(11.5 * XC)
+    pts = [(0, 6), (-4, 6), (-9, 8.5), (-13, 8.5), (-14, 5), (-18, 5), (-19, 9)]  # (z, radius) mm
+    s.num_points = len(pts)
+    for i, (z, r) in enumerate(pts):
+        s.z_pos[i], s.x_rad[i] = int(z * ZC), int(r * XC)
+    s.cut_depth_cnt = int(0.8 * XC)
+    pm._calc_offsets()
+    state.mtr_pos_x, state.mtr_pos_z = s.x_retract_cnt, 0
+    pm.step = 20
+
+
+def run_job(window, hw, job: str, shot_dir: str | None) -> None:
+    """Start a simulated job in the real HMI and keep pressing RUN until it is done."""
+    st = window._state
+    hw.set_pot_value(380)                                        # ~480 mm/min feed
+    if job == "thread":
+        hw.start_spindle(300, jitter_us=100, rpm_noise=0.005)
+        window._on_mode_selected(1)
+        mode, screen = window._thread_mode, window._thread_screen
+        setup_thread_job(mode, st)
+    elif job == "sphere":
+        window._on_mode_selected(4)
+        mode, screen = window._radius_mode, window._radius_screen
+        setup_sphere_job(mode, st)
+    else:
+        window._on_mode_selected(3)
+        mode, screen = window._profile_mode, window._profile_screen
+        setup_profile_job(mode, st)
+    mode._notify()
+
+    def press_run() -> None:
+        if mode._motion_thread is not None and mode._motion_thread.is_alive():
+            return
+        ready = mode.step in (30, 31) and st.spindle_rpm > 0 if job == "thread" else mode.step == 20
+        if ready:
+            mode.confirm()
+
+    run = QTimer(window)
+    run.timeout.connect(press_run)
+    run.start(500)
+    window._job_timers = [run]
+    if shot_dir:
+        os.makedirs(shot_dir, exist_ok=True)
+        n = [0]
+
+        def shot() -> None:
+            n[0] += 1
+            window.grab().save(os.path.join(shot_dir, f"{job}_{n[0]:03d}.png"))
+
+        t = QTimer(window)
+        t.timeout.connect(shot)
+        t.start(1500)
+        window._job_timers.append(t)
+    print(f"[DEMO] {job} job running on SimInterface - watch the work view (tap it to toggle)")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+#  Animation benchmark  (python demo.py --bench)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def bench(rounds: int = 4, passes: int = 3, rpm: float = 450.0) -> int:
+    """Run identical threading passes with the work view off and on (alternating, several
+    rounds) and compare spindle-sync lag from the trace.  Run on the Pi to decide."""
+    import logging
+    import statistics
+    import time
+    from core.spindle import SpindleMonitor
+    from hal.sim_interface import SimInterface
+    from log_setup import parse_kv
+    from modes.threading_mode import ThreadingMode
+    from ui.work_view import WorkView
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    records = []
+
+    class Grab(logging.Handler):
+        def emit(self, record):
+            records.append(parse_kv(record.getMessage()))
+
+    root = logging.getLogger()
+    root.addHandler(Grab())
+    root.setLevel(logging.DEBUG)
+    lags = {False: [], True: []}
+    frames = {False: [], True: []}
+    faults = []
+    for _ in range(rounds):
+        for anim in (False, True):
+            records.clear()
+            state = reset_state()
+            hw = SimInterface()
+            hw.initialise()
+            SpindleMonitor(hw).start()
+            hw.start_spindle(rpm, jitter_us=100)
+            time.sleep(0.6)
+            tm = ThreadingMode(hw)
+            tm.enter()
+            setup_thread_job(tm, state, length_mm=10.0)
+            view = None
+            if anim:                                     # "off" = no view object at all, as in the HMI
+                WorkView.paused = False
+                view = WorkView(tm)
+                view.resize(760, 220)
+                view.show()
+            for _ in range(passes):
+                tm._launch_pass()
+                while tm._motion_thread.is_alive():
+                    app.processEvents()
+                    time.sleep(0.002)
+            if view:
+                view.close()
+            hw.shutdown()
+            faults += [tm.fault] if tm.fault else []
+            lags[anim] += [float(kv["lag_ms"]) for ev, kv in records if ev == "thread.sync"]
+            if view and view._frames:
+                frames[True].append((view._ms_sum / view._frames, view._ms_max))
+
+    def p90(xs):
+        return sorted(xs)[int(0.9 * (len(xs) - 1))]
+
+    print(f"\nThreading sync: {rounds} rounds x {passes} passes per setting, {rpm:.0f} rpm, M10x1.5, SimInterface")
+    print(f"{'work view':<10} {'passes':>7} {'median lag ms':>14} {'p90 lag ms':>11}")
+    for anim in (False, True):
+        xs = lags[anim]
+        print(f"{'on' if anim else 'off':<10} {len(xs):>7} {statistics.median(xs):>14.2f} {p90(xs):>11.2f}")
+    frame_avg = statistics.mean(a for a, _ in frames[True])
+    frame_max = max(m for _, m in frames[True])
+    print(f"frames: avg {frame_avg:.2f} ms, worst {frame_max:.2f} ms (budget {cfg.ANIMATION_MAX_FRAME_MS} ms;"
+          f" {'CPU time' if sys.platform.startswith('linux') else 'wall time incl. GIL waits'})")
+    added = statistics.median(lags[True]) - statistics.median(lags[False])
+    # Worst frame is exact CPU time on Linux; elsewhere it includes GIL waits, so use the mean.
+    frame_cost = frame_max if sys.platform.startswith("linux") else frame_avg
+    keep = added <= 2.0 and frame_cost <= cfg.ANIMATION_MAX_FRAME_MS and not faults
+    print(f"\nWork view changes median sync lag by {added:+.2f} ms"
+          + (f"; faults: {faults}" if faults else "") + " -> "
+          + ("KEEP animations" if keep else "DISABLE: set ANIMATION_ENABLED = False in config.py"))
+    return 0 if keep else 1
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 #  Entry point
 # ─────────────────────────────────────────────────────────────────────────────
 
 def main() -> None:
+    import argparse
+    ap = argparse.ArgumentParser(description="MbW Lathe HMI demo (no hardware)")
+    ap.add_argument("--job", choices=("thread", "sphere", "profile"),
+                    help="run a simulated machining job with the live work view")
+    ap.add_argument("--shot", metavar="DIR", help="with --job: save a screenshot every 1.5 s")
+    ap.add_argument("--bench", action="store_true",
+                    help="measure whether the work view disturbs thread sync timing")
+    args = ap.parse_args()
+
+    if args.bench:
+        sys.exit(bench())
+
     # Fresh machine state so everything starts at zero
     reset_state()
 
-    # Pre-create the mock interface so we can keep a reference for injection
-    hw = MockInterface()
+    if args.job:
+        from hal.sim_interface import SimInterface
+        hw = SimInterface()
+    else:
+        hw = MockInterface()
     hw.initialise()
 
     # Start Qt
-    app = QApplication(sys.argv)
+    app = QApplication(sys.argv[:1])
     app.setApplicationName("MbW Lathe Demo")
 
     # Build the window with injected hardware
     window = MainWindow(hw=hw)
     window.setWindowTitle("MbW Lathe HMI  –  Live Demo  (Mock Hardware)")
+    window.resize(cfg.DISPLAY_WIDTH, cfg.DISPLAY_HEIGHT)    # the real panel size
     window.show()
 
-    # Start demo injection timers (must be created after QApplication)
-    _demo = LatheDemo(hw, window)  # noqa: F841  (kept alive by reference)
+    if args.job:
+        run_job(window, hw, args.job, args.shot)
+    else:
+        _demo = LatheDemo(hw, window)  # noqa: F841  (kept alive by reference)
 
     sys.exit(app.exec_())
 
