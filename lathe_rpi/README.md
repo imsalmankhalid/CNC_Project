@@ -1,6 +1,8 @@
 
 # MbW Lathe – Raspberry Pi Edition
 
+[![lathe tests](https://github.com/imsalmankhalid/CNC_Project/actions/workflows/lathe-tests.yml/badge.svg?branch=cnc_lathe_calibration_ui)](https://github.com/imsalmankhalid/CNC_Project/actions/workflows/lathe-tests.yml)
+
 A Machine-by-Wire (MbW) lathe controller. The handwheels are not connected to the leadscrews: two encoders read the handwheels, and two ClearPath servos drive the carriage (Z) and the cross-slide (X).
 
 A Raspberry Pi runs the control software. It has a 7-inch 800×480 touch screen and adds automatic cycles on top of the electronic handwheels:
@@ -592,6 +594,12 @@ Coverage report: `python -m pytest tests --ignore=tests/test_ui_visual.py --cov=
 - the 10 slowest tests
 
 The simulator writes a matching `logs/sim/<stamp>_report.html`. It lists failed checks first, each with its expected and measured value, and links to the job's log.
+
+**CI (GitHub Actions):** `.github/workflows/lathe-tests.yml` runs on every push and pull request, on Ubuntu with Python 3.12 and Qt offscreen.
+- It runs the unit tests with coverage, then every simulator job (`sim_run.py --headless --fast`).
+- The run page shows a summary: test totals, a table of **each failed test with its reason**, and the simulator verdict with any failed checks.
+- The HTML test report, JUnit XML and simulator reports are attached as the artifact **lathe-test-reports**.
+- The badge at the top of this README shows the state of the branch.
 
 Timing tests allow 25 ms of desktop scheduler stalls; on a heavily loaded PC some can fail occasionally, so re-run them. `tests/test_ui_visual.py` crashes Python 3.14 + PyQt5 on Windows; skip it there.
 
