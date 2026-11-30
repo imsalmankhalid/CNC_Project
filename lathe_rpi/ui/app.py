@@ -14,7 +14,7 @@ import platform
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (
-    QApplication, QMainWindow, QStackedWidget, QWidget,
+    QApplication, QMainWindow, QMessageBox, QStackedWidget, QWidget,
 )
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QShortcut
@@ -46,38 +46,40 @@ from log_setup import KV
 log = logging.getLogger("ui.app")
 
 
+class HardwareUnavailable(RuntimeError):
+    """The lathe hardware could not be started; the program must not run without it."""
+
+
 def _create_hardware():
-    """Return the appropriate HAL back-end for the current platform."""
+    """Start the real lathe hardware (Pi GPIO).  Never falls back to a mock: running the
+    HMI without the machine would show a DRO that moves nothing.  Simulated hardware is
+    only used by the simulator and the demo, which pass it in explicitly."""
     is_rpi = (
         platform.system() == "Linux"
         and platform.machine().startswith(("arm", "aarch"))
     )
-    if is_rpi:
-        # Auto-enable fullscreen on RPi unless already overridden
-        if cfg.FULLSCREEN is False and "--windowed" not in sys.argv:
-            cfg.FULLSCREEN = True
-        # Prefer the gpiozero/lgpio backend – this is the path validated against
-        # the physical hardware (test/enc_drive_motor.py) and the one that works
-        # on the Pi 5's RP1.  Fall back to the pigpio backend for older Pis.
+    if not is_rpi:
+        raise HardwareUnavailable(
+            f"This computer ({platform.system()} {platform.machine()}) is not the lathe's "
+            "Raspberry Pi, so there is no hardware to control.\n\n"
+            "To try the program without the machine use the simulator:  python sim_run.py")
+    # Auto-enable fullscreen on RPi unless already overridden
+    if cfg.FULLSCREEN is False and "--windowed" not in sys.argv:
+        cfg.FULLSCREEN = True
+    # gpiozero/lgpio is the path validated on the machine (test/enc_drive_motor.py) and the
+    # only one that works on the Pi 5's RP1; pigpio is for older Pis.  Both drive the real pins.
+    errors = []
+    for module, cls in (("hal.rpi5_interface", "Rpi5Interface"), ("hal.rpi_interface", "RpiInterface")):
         try:
-            from hal.rpi5_interface import Rpi5Interface
-            hw = Rpi5Interface()
+            hw = getattr(__import__(module, fromlist=[cls]), cls)()
             hw.initialise()
             return hw
-        except Exception as exc5:
-            print(f"[WARN] RPi5 gpiozero interface init failed ({exc5}) – trying pigpio interface")
-            try:
-                from hal.rpi_interface import RpiInterface
-                hw = RpiInterface()
-                hw.initialise()
-                return hw
-            except Exception as exc:
-                print(f"[WARN] RPi pigpio interface init failed ({exc}) – falling back to mock")
-
-    from hal.mock_interface import MockInterface
-    hw = MockInterface()
-    hw.initialise()
-    return hw
+        except Exception as exc:
+            log.warning(KV("session.hardware_failed", backend=cls, error=str(exc)))
+            errors.append(f"{cls}: {exc}")
+    raise HardwareUnavailable("The lathe hardware could not be started:\n\n" + "\n".join(errors) +
+                              "\n\nCheck that gpiozero/lgpio are installed and the HAT is fitted "
+                              "(see README § 4 and § 11).")
 
 
 class MainWindow(QMainWindow):
@@ -243,10 +245,17 @@ def run_app() -> None:
     app = QApplication(sys.argv)
     app.setApplicationName("MbW Lathe")
 
+    try:
+        hw = _create_hardware()
+    except HardwareUnavailable as exc:
+        log.error(KV("system.error", thread="main", error=str(exc).splitlines()[0]))
+        QMessageBox.critical(None, "MbW Lathe - no hardware", str(exc))
+        sys.exit(2)
+
     # Hide cursor on RPi touchscreen
     if cfg.FULLSCREEN:
         app.setOverrideCursor(Qt.BlankCursor)
 
-    window = MainWindow()
+    window = MainWindow(hw=hw)
     window.show()
     sys.exit(app.exec_())

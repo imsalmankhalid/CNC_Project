@@ -216,10 +216,12 @@ pip install adafruit-circuitpython-ads1x15 numpy pytest pytest-qt pytest-mock
 
 ### 4.3 Run on a PC without hardware
 
+The lathe program (`main.py` / `run_lathe.sh`) **always drives the real machine**. On a PC, or on a Pi where the GPIO or HAT can't be started, it shows why and exits. It never falls back to fake hardware. To use the program without the lathe, run the simulator, which uses simulated motors and spindle:
+
 ```bash
 pip install PyQt5 numpy pytest pytest-qt pytest-mock
-python main.py --windowed        # MockInterface: full UI, nothing moves
-python sim_run.py                # simulator: real UI + simulated motors (see § 10)
+python sim_run.py                # full UI + simulated machine (see § 10)
+python demo.py                   # self-running demo on simulated hardware
 ```
 
 ---
@@ -586,6 +588,7 @@ Timing tests allow 25 ms of desktop scheduler stalls; on a heavily loaded PC som
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
+| "MbW Lathe – no hardware" message at start | Not on the Pi, or gpiozero/lgpio (or pigpio) missing, or the HAT/GPIO cannot be opened | The message lists each back-end's error. Install the packages (§ 4.1), check the HAT. On a PC use `python sim_run.py` |
 | Nothing on the screen when running `sim_run.py` | `QT_QPA_PLATFORM=offscreen` is set in the shell | Live runs now ignore it; otherwise `Remove-Item Env:QT_QPA_PLATFORM` (PowerShell) or `unset QT_QPA_PLATFORM` |
 | Handwheel drives the wrong axis | Encoder plugs vs `config.py` pins | Swap the J4/J5 plugs, or the `GPIO_*_ENC_*` numbers |
 | Handwheel moves backwards | Encoder A/B or motor direction | Tap WHEEL NORMAL → REVERSED for that axis |
@@ -606,7 +609,7 @@ lathe_rpi/
 ├── main.py, run_lathe.sh, install_desktop.sh, MbWLathe.desktop
 ├── config.py                 machine configuration
 ├── log_setup.py              logging + KV trace records
-├── hal/                      hardware back-ends: rpi5 (gpiozero/lgpio), rpi (pigpio), mock, sim
+├── hal/                      hardware back-ends: rpi5 (gpiozero/lgpio), rpi (pigpio); mock + sim for tests/simulator only
 ├── core/                     motion controller, spindle, half-nut, feed, limit guard,
 │                             autocal (calibration maths), settings_store, state
 ├── modes/                    standard, threading, profile, radius (state machines)
