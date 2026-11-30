@@ -154,6 +154,9 @@ class Rpi5Interface(HardwareInterface):
         self._limits[("X", "+")] = Button(cfg.GPIO_LIM_X_PLUS, pull_up=True)
         self._limits[("X", "-")] = Button(cfg.GPIO_LIM_X_MINUS, pull_up=True)
 
+        estop_pin = getattr(cfg, "GPIO_ESTOP", None)
+        self._estop_btn = Button(estop_pin, pull_up=True) if estop_pin is not None else None
+
         # Spindle index pin (active-HIGH, pull-down)
         self._spindle_pin = Button(cfg.GPIO_SPINDLE, pull_up=False)
 
@@ -231,6 +234,8 @@ class Rpi5Interface(HardwareInterface):
             self._halfnut_btn.close()
         for lim_btn in self._limits.values():
             lim_btn.close()
+        if getattr(self, "_estop_btn", None):
+            self._estop_btn.close()
         if self._spindle_pin:
             self._spindle_pin.close()
 
@@ -424,6 +429,10 @@ class Rpi5Interface(HardwareInterface):
             closed = bool(btn.is_pressed)
             return not closed if getattr(cfg, "LIMIT_NORMALLY_CLOSED", True) else closed
         return False
+
+    def read_estop_input(self) -> bool:
+        btn = getattr(self, "_estop_btn", None)
+        return btn is not None and not btn.is_pressed   # NC: contact open = E-STOP
 
     # ── Timing helpers ───────────────────────────────────────────────────────
 

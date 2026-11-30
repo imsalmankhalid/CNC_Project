@@ -116,6 +116,8 @@ class MotionController:
         self._z = _Follower("z")
         self._x = _Follower("x")
         self._clock = time.perf_counter
+        self._drives_on = True          # HAL enables both drives at initialise()
+        self._drives_ready_at = 0.0
 
         # Last logged limit-switch snapshot (for change-only debug logging)
         self._limits_log: tuple | None = None
@@ -170,6 +172,8 @@ class MotionController:
         while self._running:
             t_start = self._hw.micros()
 
+            self._check_estop()
+
             self._handwheel_cycle()
 
             self._check_limits()
@@ -179,10 +183,36 @@ class MotionController:
             if remaining > 0:
                 time.sleep(remaining / 1_000_000)
 
+    def _check_estop(self) -> None:
+        """E-STOP acts on the drives: ENABLE off while it is set, back on at RESET."""
+        st, hw = self._state, self._hw
+        if hw.read_estop_input() and not st.estop:
+            st.estop = True    # latched: the switch must be released AND reset on screen
+            log.warning(KV("safety.estop", on=True, source="switch", z=st.mtr_pos_z, x=st.mtr_pos_x))
+        if not cfg.ESTOP_DISABLES_DRIVES:
+            return
+        if st.estop and self._drives_on:
+            hw.enable_z_motor(False)
+            hw.enable_x_motor(False)
+            if getattr(hw, "supports_z_pulse_train", False):
+                hw.z_train_abort()
+            self._drives_on = False
+            log.warning(KV("safety.drives", enabled=False, z=st.mtr_pos_z, x=st.mtr_pos_x))
+        elif not st.estop and not self._drives_on:
+            hw.enable_z_motor(True)
+            hw.enable_x_motor(True)
+            self._drives_on = True
+            self._drives_ready_at = self._clock() + cfg.DRIVE_ENABLE_SETTLE_S
+            log.warning(KV("safety.drives", enabled=True, z=st.mtr_pos_z, x=st.mtr_pos_x))
+
+    @property
+    def drives_ready(self) -> bool:
+        return self._drives_on and self._clock() >= self._drives_ready_at
+
     def _handwheel_cycle(self) -> None:
         st = self._state
         if (not st.estop and not st.auto_motion and not st.motion_hold
-                and st.mode in (0, 1, 3, 4)):
+                and st.mode in (0, 1, 3, 4) and self.drives_ready):
             self._process_z_handwheel()
             self._process_x_handwheel()
         else:

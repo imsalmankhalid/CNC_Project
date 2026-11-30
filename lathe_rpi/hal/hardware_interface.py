@@ -86,6 +86,10 @@ class HardwareInterface(abc.ABC):
     def enable_x_motor(self, enabled: bool) -> None:
         """Assert / de-assert the X servo ENABLE line."""
 
+    def read_estop_input(self) -> bool:
+        """True while the physical E-STOP contact is open (or not wired: False)."""
+        return False
+
     # ── Spindle ─────────────────────────────────────────────────────────────
 
     @abc.abstractmethod

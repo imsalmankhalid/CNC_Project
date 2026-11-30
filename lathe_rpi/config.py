@@ -217,6 +217,13 @@ GPIO_LIM_Z_PLUS  = 16   # Z-axis limit switch
 GPIO_LIM_Z_MINUS = 7    # reserved (unwired)
 GPIO_LIM_X_PLUS  = 8    # X-axis limit switch
 GPIO_LIM_X_MINUS = 11   # reserved (unwired)
+# Physical E-STOP sense contact: NC to GND with pull-up, so an open contact or a
+# broken wire reads as E-STOP.  None = not wired (suggested: GPIO 18, header pin 12).
+GPIO_ESTOP = None
+# E-STOP (screen or switch) drops both ClearPath ENABLE lines; the drives then
+# dynamic-brake.  On RESET they are re-enabled and given this long to come ready.
+ESTOP_DISABLES_DRIVES = True
+DRIVE_ENABLE_SETTLE_S = 0.5
 
 # Master enable for limit switches.  Set to False for bench testing when no
 # limit switches are wired – otherwise a floating / NC / triggered limit pin

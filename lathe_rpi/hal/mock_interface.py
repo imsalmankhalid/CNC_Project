@@ -39,6 +39,7 @@ class MockInterface(HardwareInterface):
         # Motor enable state
         self.z_enabled: bool = True
         self.x_enabled: bool = True
+        self.estop_input: bool = False    # physical E-STOP contact open
 
         # Spindle
         self._spindle_callback: Callable[[], None] | None = None
@@ -106,6 +107,9 @@ class MockInterface(HardwareInterface):
 
     def enable_x_motor(self, enabled: bool) -> None:
         self.x_enabled = enabled
+
+    def read_estop_input(self) -> bool:
+        return self.estop_input
 
     # ── Spindle ─────────────────────────────────────────────────────────────
 
