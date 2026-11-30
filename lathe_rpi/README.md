@@ -277,6 +277,7 @@ The screen is built for 800×480 and gloved fingers. Text is white, values are c
 | ZERO X / ZERO Z | Zero the active memory of that axis. |
 | mm / in | Change the display unit. |
 | SET STOP / CLR STOP | Set or clear the Z stop. |
+| GO TO ▶ | Automatic Z move to the **Z-stop** or back to the **start of the last cut**. While the move runs the button reads **STOP MOVE**. |
 | MODES ▶ | Open the mode menu. |
 | EXIT | Close the program. |
 | E-STOP | Stops all motion and switches both servo drives off (ENABLE low). Tap again to reset. The screen also follows the physical E-STOP switch. |
@@ -362,6 +363,13 @@ A refused entry shows its reason in red under the value, for example "Retract mu
    - Move Z to where the feed must stop, then tap **SET STOP**.
    - Go back to the start, set the feed knob, and close the **half-nut lever**.
    - Z feeds at the knob rate (ramping up from 60 mm/min) and stops at the Z stop, at a limit, at E-STOP, or when the lever is opened.
+   - While the feed runs, the banner above the Z-STOP shows **FEED → Z-STOP** with the percentage done, the time left and a progress bar. A beep sounds when the stop is reached.
+4. **GO TO** (automatic Z positioning):
+   - **Z → Z-STOP** drives Z to the stop of the active memory.
+   - **Z → START OF CUT** drives Z back to where the last half-nut feed started, ready for the next pass.
+   - **Retract the tool in X first.** The move ramps up to `GOTO_RATE_MM_MIN` (600 mm/min), shows its progress in the banner, and beeps when it arrives.
+   - It stops at once on **STOP MOVE**, E-STOP, or a limit switch in the direction of travel.
+   - It is refused while E-STOP is on, the half-nut lever is closed, or another move is running. MODES is locked while a move or feed runs.
 
 ### 7.2 Thread cutting
 

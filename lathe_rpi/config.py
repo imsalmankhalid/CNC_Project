@@ -102,6 +102,12 @@ HALFNUT_ACCEL_MM_MIN_PER_S = 600.0   # mm/min gained per second
 # exceeds this (steps/s) are they grouped into batches.
 HALFNUT_MAX_STEP_RATE = 8000
 
+# GO TO moves on the DRO screen (core/goto.py): Z to the Z-stop or back to the
+# start of the last half-nut feed, with a speed ramp.
+GOTO_RATE_MM_MIN  = 600.0     # top speed
+GOTO_START_MM_MIN = 30.0      # speed at start and end of the ramp
+GOTO_ACCEL_MM_S2  = 30.0
+
 # ── Threading parameters ────────────────────────────────────────────────────
 THRD_C391         = 13.860   # C391 tool offset (mm)
 THRD_ANG          = 27.5     # Modified thread infeed angle (deg)

@@ -266,6 +266,24 @@ QLabel#alarm_banner_ok {{
     padding: 2px 6px;
 }}
 
+QLabel#alarm_banner_job {{
+    color: {CLR_ACCENT};
+    background-color: {CLR_PANEL};
+    border: 2px solid {CLR_ACCENT};
+    border-radius: 8px;
+    font-size: 15px;
+    font-weight: bold;
+    padding: 2px 6px;
+}}
+QProgressBar#job_bar {{
+    background-color: {CLR_BORDER};
+    border: none;
+    border-radius: 3px;
+}}
+QProgressBar#job_bar::chunk {{
+    background-color: {CLR_ACCENT};
+    border-radius: 3px;
+}}
 QLabel#alarm_banner_on {{
     color: white;
     background-color: {CLR_RED};

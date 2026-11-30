@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import (
-    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox,
+    QApplication, QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QProgressBar,
     QButtonGroup, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget,
 )
 
@@ -31,8 +31,10 @@ from ui.theme import (
 )
 import config as cfg
 from core.settings_store import load_invert, load_jog_ratio, save_invert, save_jog_ratio
+from core.goto import PositionMover
 from core.state_manager import get_state
 from log_setup import KV
+from modes.base_mode import BaseMode
 from ui import sounds
 from ui.jog_slider import JogSlider
 
@@ -57,6 +59,8 @@ class MainScreen(QWidget):
         super().__init__(parent)
         self._std = standard_mode
         self._state = get_state()
+        self._mover = PositionMover(standard_mode._hw)
+        self._job_shown = ""
 
         # Limit-alarm state
         self._alarm_phase = 0            # flash phase counter
@@ -110,6 +114,13 @@ class MainScreen(QWidget):
         self._alarm_banner.setAlignment(Qt.AlignCenter)
         self._alarm_banner.setFixedHeight(58)
         right.addWidget(self._alarm_banner, stretch=0)
+        self._job_bar = QProgressBar()
+        self._job_bar.setObjectName("job_bar")
+        self._job_bar.setTextVisible(False)
+        self._job_bar.setRange(0, 1000)
+        self._job_bar.setFixedHeight(6)
+        self._job_bar.setVisible(False)
+        right.addWidget(self._job_bar, stretch=0)
 
         right.addWidget(self._build_status_panel(), stretch=1)
         top_strip.addLayout(right, stretch=4)
@@ -331,6 +342,7 @@ class MainScreen(QWidget):
         self._btn_unit     = btn("mm /\nin")
         self._btn_set_stop = btn("SET\nSTOP")
         self._btn_clr_stop = btn("CLR\nSTOP")
+        self._btn_goto     = btn("GO TO\n\u25b6")
         self._btn_modes    = btn("MODES\n\u25b6")
         self._btn_exit     = btn("\u2715\nEXIT")
         self._btn_estop    = btn("\u2b1b E-STOP", "danger_btn")
@@ -342,6 +354,7 @@ class MainScreen(QWidget):
         self._btn_unit.clicked.connect(self._on_toggle_unit)
         self._btn_set_stop.clicked.connect(self._on_set_stop)
         self._btn_clr_stop.clicked.connect(self._on_clr_stop)
+        self._btn_goto.clicked.connect(self._on_goto)
         self._btn_modes.clicked.connect(self._on_modes)
         self._btn_exit.clicked.connect(self._on_exit)
         self._btn_estop.clicked.connect(self._on_estop)
@@ -349,7 +362,7 @@ class MainScreen(QWidget):
         for b in (self._btn_mem_x, self._btn_zero_x,
                   self._btn_mem_z, self._btn_zero_z,
                   self._btn_unit, self._btn_set_stop,
-                  self._btn_clr_stop, self._btn_modes):
+                  self._btn_clr_stop, self._btn_goto, self._btn_modes):
             b.setStyleSheet("padding: 0 2px; font-size: 14px;")
             b.setMinimumWidth(56)
             b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -419,6 +432,41 @@ class MainScreen(QWidget):
     def _on_clr_stop(self) -> None:
         st = self._state
         st.mem_stop_z[st.active_mem_z] = 999_999
+
+    def _on_goto(self) -> None:
+        """GO TO: pick a target; while a move runs the same button stops it."""
+        if self._mover.running:
+            self._mover.stop()
+            return
+        from ui.goto_dialog import GotoDialog
+        dlg = GotoDialog(self._mover, self)
+        if dlg.exec_() and dlg.choice:
+            reason = self._mover.start(dlg.choice)
+            if reason:
+                QMessageBox.warning(self, "GO TO", f"Move not started: {reason}.")
+
+    def _show_job(self) -> bool:
+        """Running feed / GO TO in the banner; returns True while one is shown."""
+        st = self._state
+        text = st.job_text
+        if self._job_shown and not text and st.job_result == "target":
+            sounds.play("move_done")
+        self._job_shown = text
+        moving = self._mover.running
+        self._btn_goto.setText("STOP\nMOVE" if moving else "GO TO\n\u25b6")
+        self._btn_modes.setEnabled(not text)
+        self._job_bar.setVisible(bool(text) and st.job_frac >= 0)
+        if not text:
+            return False
+        line = []
+        if st.job_frac >= 0:
+            line.append(f"{st.job_frac * 100:.0f} %")
+            self._job_bar.setValue(round(st.job_frac * 1000))
+        if st.job_eta_s >= 0:
+            line.append(f"{BaseMode.format_duration(st.job_eta_s)} left")
+        self._alarm_banner.setText(text + ("\n" + "  \u00b7  ".join(line) if line else ""))
+        self._set_object_name(self._alarm_banner, "alarm_banner_job")
+        return True
 
     def _on_modes(self) -> None:
         # show_mode_select is injected as an instance attribute by app.py
@@ -535,6 +583,8 @@ class MainScreen(QWidget):
             self._apply_alarm_theme("")
             self._set_axis_alarm(self._z_val, False, False)
             self._set_axis_alarm(self._x_val, False, False)
+            if self._show_job():
+                return
             self._alarm_banner.setText("LIMITS OK")
             self._set_object_name(self._alarm_banner, "alarm_banner_ok")
             return
