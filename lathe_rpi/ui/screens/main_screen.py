@@ -25,12 +25,13 @@ from PyQt5.QtWidgets import (
 )
 
 from ui.theme import (
-    CLR_ACCENT, CLR_AMBER, CLR_GREEN, CLR_RED,
+    ALARM_SCREEN_OFF, ALARM_SCREEN_ON, CLR_ACCENT, CLR_AMBER, CLR_GREEN, CLR_RED,
     CLR_TEXT_DIM, STYLESHEET,
 )
 import config as cfg
-from core.settings_store import load_jog_ratio, save_jog_ratio
+from core.settings_store import load_invert, load_jog_ratio, save_invert, save_jog_ratio
 from core.state_manager import get_state
+from ui.jog_slider import JogSlider
 
 if TYPE_CHECKING:
     from modes.standard_mode import StandardMode
@@ -43,7 +44,7 @@ class DroValueLabel(QLabel):
         super().__init__(parent)
         self.setObjectName("dro_value")
         self.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.setMinimumWidth(320)
+        self.setMinimumWidth(250)
 
 
 class MainScreen(QWidget):
@@ -58,10 +59,15 @@ class MainScreen(QWidget):
         self._alarm_phase = 0            # flash phase counter
         self._prev_limit_z = False       # rising-edge detection for sound
         self._prev_limit_x = False
+        self._alarm_theme = ""           # "", "on" or "off": whole-screen red blink phase
+        self.setObjectName("main_screen")
+        self.setAttribute(Qt.WA_StyledBackground, True)
 
         # Restore the jog ratios saved on the previous run.
         self._state.jog_ratio_x = load_jog_ratio("x")
         self._state.jog_ratio_z = load_jog_ratio("z")
+        self._state.invert_x = load_invert("x")
+        self._state.invert_z = load_invert("z")
 
         # Slider drags save after a short pause (avoids a write per tick).
         self._jog_save_timer = QTimer(self)
@@ -76,6 +82,7 @@ class MainScreen(QWidget):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._refresh)
         self._timer.start(50)
+        self._refresh()
 
     # ── UI construction ───────────────────────────────────────────────────────
 
@@ -88,188 +95,190 @@ class MainScreen(QWidget):
         top_strip = QHBoxLayout()
         top_strip.setSpacing(8)
 
-        top_strip.addWidget(self._build_dro_panel(), stretch=6)
-        top_strip.addWidget(self._build_speed_panel(), stretch=2)
-        top_strip.addWidget(self._build_status_panel(), stretch=3)
+        top_strip.addWidget(self._build_dro_panel(), stretch=8)
+
+        right = QVBoxLayout()
+        right.setSpacing(8)
+        right.addWidget(self._build_speed_panel(), stretch=0)
+
+        # Limit warning lives here so the DRO values stay readable while it flashes.
+        self._alarm_banner = QLabel("LIMITS OK")
+        self._alarm_banner.setObjectName("alarm_banner_ok")
+        self._alarm_banner.setAlignment(Qt.AlignCenter)
+        self._alarm_banner.setFixedHeight(58)
+        right.addWidget(self._alarm_banner, stretch=0)
+
+        right.addWidget(self._build_status_panel(), stretch=1)
+        top_strip.addLayout(right, stretch=4)
 
         root.addLayout(top_strip, stretch=10)
 
         # ── Bottom button bar ────────────────────────────────────────────────
         root.addWidget(self._build_button_bar(), stretch=0)
 
-        # ── Limit-hit warning banner (floating overlay, hidden by default) ───
-        self._alarm_banner = QLabel("", self)
-        self._alarm_banner.setObjectName("alarm_banner_on")
-        self._alarm_banner.setAlignment(Qt.AlignCenter)
-        self._alarm_banner.hide()
-
-    def _position_alarm_banner(self) -> None:
-        """Centre the warning banner near the top of the screen."""
-        if not hasattr(self, "_alarm_banner"):
-            return
-        w = int(self.width() * 0.6)
-        h = 60
-        x = (self.width() - w) // 2
-        y = 12
-        self._alarm_banner.setGeometry(x, y, w, h)
-        self._alarm_banner.raise_()
-
-    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt naming)
-        super().resizeEvent(event)
-        self._position_alarm_banner()
-
     def _make_card(self) -> QFrame:
         f = QFrame()
         f.setObjectName("card")
         return f
 
-    def _build_dro_panel(self) -> QFrame:
+    def _build_dro_panel(self) -> QWidget:
+        panel = QWidget()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        self._jog_ui = {}
+        self._jog_btns = {}
+        self._inv_btns = {}
+        layout.addWidget(self._build_axis_card("x", "+0.0000", cfg.JOG_X_RATIO_MAX))
+        layout.addWidget(self._build_axis_card("z", "+0.000", cfg.JOG_Z_RATIO_MAX))
+        return panel
+
+    def _build_axis_card(self, axis: str, initial: str, jog_max: float) -> QFrame:
+        """One axis: big DRO value, then a single control row (jog +/- slider, wheel direction)."""
         card = self._make_card()
-        layout = QGridLayout(card)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(4)
+        col = QVBoxLayout(card)
+        col.setContentsMargins(18, 8, 18, 14)
+        col.setSpacing(14)
 
-        # X axis row
-        x_axis = QLabel("X")
-        x_axis.setObjectName("dro_axis_label")
-        self._x_val = DroValueLabel()
-        self._x_val.setText("+0.0000")
-        x_unit = QLabel("mm")
-        x_unit.setObjectName("dro_unit_label")
-        self._x_mem = QLabel("M1")
-        self._x_mem.setObjectName("dro_mem_label")
-        self._x_mem.setAlignment(Qt.AlignCenter)
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        letter = QLabel(axis.upper())
+        letter.setObjectName("dro_axis_label")
+        value = DroValueLabel()
+        value.setText(initial)
+        unit = QLabel("mm")
+        unit.setObjectName("dro_unit_label")
+        mem = QLabel("M1")
+        mem.setObjectName("dro_mem_label")
+        mem.setAlignment(Qt.AlignCenter)
+        row.addWidget(letter)
+        row.addWidget(value, stretch=1)
+        row.addWidget(unit)
+        row.addWidget(mem, 0, Qt.AlignVCenter)
+        col.addLayout(row, stretch=1)
 
-        layout.addWidget(x_axis,     0, 0, Qt.AlignLeft | Qt.AlignVCenter)
-        layout.addWidget(self._x_val, 0, 1, Qt.AlignRight | Qt.AlignVCenter)
-        layout.addWidget(x_unit,     0, 2, Qt.AlignLeft | Qt.AlignVCenter)
-        layout.addWidget(self._x_mem, 0, 3, Qt.AlignCenter)
+        ctl = QHBoxLayout()
+        ctl.setSpacing(8)
+        jog_slider = self._make_jog_slider(axis, jog_max)
+        jog_caption = QLabel("JOG")
+        jog_caption.setObjectName("panel_label")
+        ctl.addWidget(jog_caption)
+        minus, plus = QPushButton("\u2212"), QPushButton("+")
+        for b, delta in ((minus, -1), (plus, 1)):
+            b.setObjectName("step_btn")
+            b.setAutoRepeat(True)
+            b.setAutoRepeatDelay(400)
+            b.setAutoRepeatInterval(100)
+            b.clicked.connect(lambda _=False, s=jog_slider, d=delta: s.setValue(s.value() + d))
+        ctl.addWidget(minus)
+        ctl.addWidget(jog_slider, stretch=1)
+        ctl.addWidget(plus)
+        ctl.addSpacing(10)
+        ctl.addWidget(self._make_wheel_toggle(axis))
+        col.addLayout(ctl)
+        self._jog_btns[axis] = (minus, plus)
 
-        # Horizontal divider
-        sep = QFrame()
-        sep.setFrameShape(QFrame.HLine)
-        layout.addWidget(sep, 1, 0, 1, 4)
-
-        # Z axis row
-        z_axis = QLabel("Z")
-        z_axis.setObjectName("dro_axis_label")
-        self._z_val = DroValueLabel()
-        self._z_val.setText("+0.000")
-        z_unit = QLabel("mm")
-        z_unit.setObjectName("dro_unit_label")
-        self._z_mem = QLabel("M1")
-        self._z_mem.setObjectName("dro_mem_label")
-        self._z_mem.setAlignment(Qt.AlignCenter)
-
-        layout.addWidget(z_axis,     2, 0, Qt.AlignLeft | Qt.AlignVCenter)
-        layout.addWidget(self._z_val, 2, 1, Qt.AlignRight | Qt.AlignVCenter)
-        layout.addWidget(z_unit,     2, 2, Qt.AlignLeft | Qt.AlignVCenter)
-        layout.addWidget(self._z_mem, 2, 3, Qt.AlignCenter)
-
-        layout.setColumnStretch(1, 10)
-        self._x_unit_lbl = x_unit
-        self._z_unit_lbl = z_unit
-
+        setattr(self, f"_{axis}_val", value)
+        setattr(self, f"_{axis}_unit_lbl", unit)
+        setattr(self, f"_{axis}_mem", mem)
         return card
+
+    def _make_wheel_toggle(self, axis: str) -> QPushButton:
+        """Small switch for the handwheel direction of *axis* (lit amber = reversed)."""
+        btn = QPushButton()
+        btn.setObjectName("wheel_toggle")
+        btn.setCheckable(True)
+        btn.setChecked(getattr(self._state, f"invert_{axis}"))
+        self._set_wheel_text(btn)
+        btn.toggled.connect(lambda on, a=axis, b=btn: (self._set_wheel_text(b), self._on_invert(a, on)))
+        self._inv_btns[axis] = btn
+        return btn
+
+    @staticmethod
+    def _set_wheel_text(btn: QPushButton) -> None:
+        btn.setText("WHEEL REVERSED" if btn.isChecked() else "WHEEL NORMAL")
 
     def _build_speed_panel(self) -> QFrame:
         card = self._make_card()
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(12, 12, 12, 12)
-        layout.setSpacing(2)
+        layout = QHBoxLayout(card)
+        layout.setContentsMargins(14, 6, 14, 8)
+        layout.setSpacing(12)
 
-        rpm_lbl = QLabel("RPM")
-        rpm_lbl.setObjectName("panel_label")
-
-        self._rpm_val = QLabel("0000")
-        self._rpm_val.setObjectName("rpm_value")
-        self._rpm_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-
-        sep = QFrame()
-        sep.setFrameShape(QFrame.HLine)
-
-        ipm_lbl = QLabel("IPM")
-        ipm_lbl.setObjectName("panel_label")
-
-        self._feed_val = QLabel("00.0")
-        self._feed_val.setObjectName("feed_value")
-        self._feed_val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-
-        for w in (rpm_lbl, self._rpm_val, sep, ipm_lbl, self._feed_val):
-            layout.addWidget(w)
-        layout.addStretch()
-
-        # Handwheel jog ratios: scale motor travel per handwheel turn (per axis).
-        self._jog_ui = {}
-        for axis, hi in (("x", cfg.JOG_X_RATIO_MAX), ("z", cfg.JOG_Z_RATIO_MAX)):
-            label, slider = self._make_jog_slider(axis, hi)
-            layout.addWidget(label)
-            layout.addWidget(slider)
+        for caption, attr, obj, initial in (
+                ("RPM", "_rpm_val", "rpm_value", "0000"),
+                ("IPM", "_feed_val", "feed_value", "00.0")):
+            col = QVBoxLayout()
+            col.setSpacing(0)
+            cap = QLabel(caption)
+            cap.setObjectName("panel_label")
+            val = QLabel(initial)
+            val.setObjectName(obj)
+            val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            col.addWidget(cap)
+            col.addWidget(val)
+            layout.addLayout(col, stretch=1)
+            setattr(self, attr, val)
         return card
 
-    def _make_jog_slider(self, axis: str, ratio_max: float):
-        label = QLabel()
-        label.setObjectName("panel_label")
-
+    def _make_jog_slider(self, axis: str, ratio_max: float) -> JogSlider:
         scale = round(1.0 / cfg.JOG_RATIO_STEP)
-        slider = QSlider(Qt.Horizontal)
-        slider.setObjectName("jog_slider")
+        slider = JogSlider(label_fmt=lambda v: f"x{v / scale:.1f}", tick_every=scale,
+                           pill_width=58)
         slider.setRange(round(cfg.JOG_RATIO_MIN * scale), round(ratio_max * scale))
         slider.setSingleStep(1)
         slider.setPageStep(scale // 2 or 1)
-        slider.setMinimumHeight(36)
         slider.setValue(round(getattr(self._state, f"jog_ratio_{axis}") * scale))
         slider.valueChanged.connect(lambda v, a=axis: self._on_jog_changed(a, v))
-        self._jog_ui[axis] = (label, slider, scale)
+        self._jog_ui[axis] = (slider, scale)
         self._on_jog_changed(axis, slider.value())
-        return label, slider
+        return slider
 
     def _build_status_panel(self) -> QFrame:
         card = self._make_card()
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setContentsMargins(12, 8, 12, 10)
         layout.setSpacing(4)
 
+        stop_row = QHBoxLayout()
+        stop_row.setSpacing(8)
         stop_lbl = QLabel("Z-STOP")
         stop_lbl.setObjectName("panel_label")
-        layout.addWidget(stop_lbl)
-
+        stop_row.addWidget(stop_lbl)
         self._zstop_display = QLabel("Not Set")
         self._zstop_display.setObjectName("zstop_notset")
         self._zstop_display.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self._zstop_display)
+        stop_row.addWidget(self._zstop_display, stretch=1)
+        layout.addLayout(stop_row)
 
-        layout.addSpacing(8)
+        layout.addSpacing(14)
 
         lim_lbl = QLabel("LIMITS")
         lim_lbl.setObjectName("panel_label")
         layout.addWidget(lim_lbl)
 
-        lim_grid = QGridLayout()
-        lim_grid.setSpacing(6)
+        lim_row = QHBoxLayout()
+        lim_row.setSpacing(6)
         self._lim_zp = self._make_limit_dot("Z+")
         self._lim_zm = self._make_limit_dot("Z-")
         self._lim_xp = self._make_limit_dot("X+")
         self._lim_xm = self._make_limit_dot("X-")
-        lim_grid.addWidget(self._lim_zp, 0, 0)
-        lim_grid.addWidget(self._lim_zm, 0, 1)
-        lim_grid.addWidget(self._lim_xp, 1, 0)
-        lim_grid.addWidget(self._lim_xm, 1, 1)
-        layout.addLayout(lim_grid)
+        for tile in (self._lim_zp, self._lim_zm, self._lim_xp, self._lim_xm):
+            lim_row.addWidget(tile)
+        layout.addLayout(lim_row)
 
-        layout.addSpacing(8)
+        layout.addSpacing(14)
         hn_lbl = QLabel("HALF-NUT")
         hn_lbl.setObjectName("panel_label")
         layout.addWidget(hn_lbl)
 
+        hn_row = QHBoxLayout()
+        hn_row.setSpacing(6)
         self._halfnut_ind = QLabel("RELEASED")
         self._halfnut_ind.setObjectName("halfnut_off")
         self._halfnut_ind.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self._halfnut_ind)
+        hn_row.addWidget(self._halfnut_ind, stretch=3)
 
         # Half-nut feed direction selector (Z+ / Z-)
-        dir_row = QHBoxLayout()
-        dir_row.setSpacing(6)
         self._hn_dir_group = QButtonGroup(self)
         self._hn_dir_group.setExclusive(True)
         self._hn_dir_btns = {}
@@ -280,9 +289,9 @@ class MainScreen(QWidget):
             b.setChecked(self._state.halfnut_dir == sign)
             self._hn_dir_group.addButton(b)
             self._hn_dir_btns[sign] = b
-            dir_row.addWidget(b)
+            hn_row.addWidget(b, stretch=1)
             b.clicked.connect(lambda _=False, s=sign: self._on_halfnut_dir(s))
-        layout.addLayout(dir_row)
+        layout.addLayout(hn_row)
 
         layout.addStretch()
         return card
@@ -301,7 +310,7 @@ class MainScreen(QWidget):
         # Height must clear the tallest button (E-STOP, 64px min) plus the 6px
         # top/bottom margins, otherwise the button overflows the bar and
         # overlaps the DRO area in fullscreen.
-        bar.setFixedHeight(88)
+        bar.setFixedHeight(80)
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(5)
@@ -311,16 +320,17 @@ class MainScreen(QWidget):
             b.setObjectName(obj_name or "mode_btn")
             return b
 
-        self._btn_mem_x    = btn("X  M1 ▶")
-        self._btn_zero_x   = btn("ZERO X")
-        self._btn_mem_z    = btn("Z  M1 ▶")
-        self._btn_zero_z   = btn("ZERO Z")
-        self._btn_unit     = btn("mm / in")
-        self._btn_set_stop = btn("SET STOP")
-        self._btn_clr_stop = btn("CLR STOP")
-        self._btn_modes    = btn("MODES ▶")
-        self._btn_exit     = btn("✕ EXIT")
-        self._btn_estop    = btn("⬛ E-STOP", "danger_btn")
+        # Two-line labels so all buttons fit the 800 px panel.
+        self._btn_mem_x    = btn("X M1\n\u25b6")
+        self._btn_zero_x   = btn("ZERO\nX")
+        self._btn_mem_z    = btn("Z M1\n\u25b6")
+        self._btn_zero_z   = btn("ZERO\nZ")
+        self._btn_unit     = btn("mm /\nin")
+        self._btn_set_stop = btn("SET\nSTOP")
+        self._btn_clr_stop = btn("CLR\nSTOP")
+        self._btn_modes    = btn("MODES\n\u25b6")
+        self._btn_exit     = btn("\u2715\nEXIT")
+        self._btn_estop    = btn("\u2b1b E-STOP", "danger_btn")
 
         self._btn_mem_x.clicked.connect(self._on_mem_cycle_x)
         self._btn_zero_x.clicked.connect(self._on_zero_x)
@@ -337,10 +347,14 @@ class MainScreen(QWidget):
                   self._btn_mem_z, self._btn_zero_z,
                   self._btn_unit, self._btn_set_stop,
                   self._btn_clr_stop, self._btn_modes):
+            b.setStyleSheet("padding: 0 2px; font-size: 14px;")
+            b.setMinimumWidth(56)
+            b.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             layout.addWidget(b, stretch=2)
 
         # Compact EXIT button (quit the app – useful on a fullscreen panel).
-        self._btn_exit.setFixedWidth(70)
+        self._btn_exit.setStyleSheet("padding: 0 2px; font-size: 13px;")
+        self._btn_exit.setFixedWidth(56)
         layout.addWidget(self._btn_exit, stretch=0)
 
         layout.addSpacing(6)
@@ -352,16 +366,26 @@ class MainScreen(QWidget):
     # ── Button handlers ───────────────────────────────────────────────────────
 
     def _on_jog_changed(self, axis: str, value: int) -> None:
-        label, _slider, scale = self._jog_ui[axis]
-        ratio = value / scale
-        setattr(self._state, f"jog_ratio_{axis}", ratio)
-        label.setText(f"JOG {axis.upper()}  x{ratio:.1f}")
+        _slider, scale = self._jog_ui[axis]
+        setattr(self._state, f"jog_ratio_{axis}", value / scale)
         self._jog_save_timer.start()
 
     def save_settings(self) -> None:
         """Persist operator settings (also called on application close)."""
         save_jog_ratio("x", self._state.jog_ratio_x)
         save_jog_ratio("z", self._state.jog_ratio_z)
+        save_invert("x", self._state.invert_x)
+        save_invert("z", self._state.invert_z)
+
+    def _on_invert(self, axis: str, reversed_: bool) -> None:
+        setattr(self._state, f"invert_{axis}", reversed_)
+        save_invert(axis, reversed_)
+
+    def _sync_invert(self) -> None:
+        for axis, btn in self._inv_btns.items():
+            want = getattr(self._state, f"invert_{axis}")
+            if btn.isChecked() != want:
+                btn.setChecked(want)
 
     def _on_halfnut_dir(self, sign: int) -> None:
         self._state.halfnut_dir = sign
@@ -421,7 +445,7 @@ class MainScreen(QWidget):
             self._btn_estop.setStyleSheet("")
         else:
             st.estop = True
-            self._btn_estop.setText("⚠ RESET ESTOP")
+            self._btn_estop.setText("RESET\nE-STOP")
             self._btn_estop.setStyleSheet(
                 "background-color: #ff1744; color: white; border-color: #ff0000;"
             )
@@ -439,7 +463,7 @@ class MainScreen(QWidget):
         self._x_val.setText(f"{sign}{x_disp:.{prec}f}")
         self._x_unit_lbl.setText(unit)
         self._x_mem.setText(f"M{st.active_mem_x + 1}")
-        self._btn_mem_x.setText(f"X  M{st.active_mem_x + 1} \u25b6")
+        self._btn_mem_x.setText(f"X M{st.active_mem_x + 1}\n\u25b6")
 
         # Z display
         z_disp = st.z_display()
@@ -447,7 +471,7 @@ class MainScreen(QWidget):
         self._z_val.setText(f"{sign}{z_disp:.{prec}f}")
         self._z_unit_lbl.setText(unit)
         self._z_mem.setText(f"M{st.active_mem_z + 1}")
-        self._btn_mem_z.setText(f"Z  M{st.active_mem_z + 1} \u25b6")
+        self._btn_mem_z.setText(f"Z M{st.active_mem_z + 1}\n\u25b6")
 
         # RPM
         self._rpm_val.setText(f"{int(st.spindle_rpm):04d}")
@@ -478,71 +502,63 @@ class MainScreen(QWidget):
         self._update_limit(self._lim_xm, st.limit_x_minus, "X-")
 
         # Limit-hit alarm: red DRO box(es), flashing banner, and a beep.
-        self._update_limit_alarm(st.limit_z, st.limit_x)
+        self._update_limit_alarm(
+            st.limit_z or st.limit_z_plus or st.limit_z_minus,
+            st.limit_x or st.limit_x_plus or st.limit_x_minus)
         hn = st.halfnut_engaged
+        self._sync_invert()
         self._halfnut_ind.setText("ENGAGED" if hn else "RELEASED")
         self._set_object_name(self._halfnut_ind, "halfnut_on" if hn else "halfnut_off")
 
     # ── Limit-hit alarm ───────────────────────────────────────────────────────
 
     def _update_limit_alarm(self, limit_z: bool, limit_x: bool) -> None:
-        # Colour the affected axis value box red.
-        self._set_axis_alarm(self._z_val, limit_z)
-        self._set_axis_alarm(self._x_val, limit_x)
-
-        # Audible alert on the rising edge of either limit.
+        # Audible alert on the rising edge of either limit, then periodically.
         if (limit_z and not self._prev_limit_z) or (limit_x and not self._prev_limit_x):
             self._play_alarm_sound()
         elif limit_z or limit_x:
-            # Keep re-arming the alarm while a limit stays hit.
             self._maybe_repeat_alarm_sound()
         self._prev_limit_z = limit_z
         self._prev_limit_x = limit_x
 
         if not (limit_z or limit_x):
-            if self._alarm_banner.isVisible():
-                self._alarm_banner.hide()
+            self._alarm_phase = 0
+            self._apply_alarm_theme("")
+            self._set_axis_alarm(self._z_val, False, False)
+            self._set_axis_alarm(self._x_val, False, False)
+            self._alarm_banner.setText("LIMITS OK")
+            self._set_object_name(self._alarm_banner, "alarm_banner_ok")
             return
 
-        # Compose the warning text with direction info.
-        if limit_z and limit_x:
-            msg = "\u26a0  Z & X LIMIT HIT  \u26a0"
-        elif limit_z:
-            self._play_alarm_sound()
-            # Show which Z direction triggered.
-            if self._state.limit_z_plus and self._state.limit_z_minus:
-                msg = "\u26a0  Z+ & Z- LIMIT HIT  \u26a0"
-            elif self._state.limit_z_plus:
-                msg = "\u26a0  Z+ LIMIT HIT  \u26a0"
-            else:
-                msg = "\u26a0  Z- LIMIT HIT  \u26a0"
-        elif limit_x:
-            self._play_alarm_sound()
-            # Show which X direction triggered.
-            if self._state.limit_x_plus and self._state.limit_x_minus:
-                msg = "\u26a0  X+ & X- LIMIT HIT  \u26a0"
-            elif self._state.limit_x_plus:
-                msg = "\u26a0  X+ LIMIT HIT  \u26a0"
-            else:
-                msg = "\u26a0  X- LIMIT HIT  \u26a0"
-        else:
-            msg = "\u26a0  LIMIT HIT  \u26a0"
-        self._alarm_banner.setText(msg)
-
-        # Flash: toggle style ~2.5 Hz (every 4 refresh ticks at 20 Hz).
+        # Flash ~2.5 Hz (every 4 refresh ticks at 20 Hz): the hit axis' DRO and the strip.
         self._alarm_phase = (self._alarm_phase + 1) % 8
         on = self._alarm_phase < 4
-        self._alarm_banner.setObjectName("alarm_banner_on" if on else "alarm_banner_off")
-        self._alarm_banner.style().unpolish(self._alarm_banner)
-        self._alarm_banner.style().polish(self._alarm_banner)
-        if not self._alarm_banner.isVisible():
-            self._position_alarm_banner()
-            self._alarm_banner.show()
-        self._alarm_banner.raise_()
+        self._apply_alarm_theme("on" if on else "off")
+        self._set_axis_alarm(self._z_val, limit_z, on)
+        self._set_axis_alarm(self._x_val, limit_x, on)
+        self._alarm_banner.setText(self._limit_message(limit_z, limit_x))
+        self._set_object_name(self._alarm_banner, "alarm_banner_on" if on else "alarm_banner_off")
+
+    def _limit_message(self, limit_z: bool, limit_x: bool) -> str:
+        st = self._state
+        parts = []
+        if limit_z:
+            parts.append("Z" + ("\u00b1" if st.limit_z_plus and st.limit_z_minus
+                                else "+" if st.limit_z_plus else "-"))
+        if limit_x:
+            parts.append("X" + ("\u00b1" if st.limit_x_plus and st.limit_x_minus
+                                else "+" if st.limit_x_plus else "-"))
+        return "LIMIT HIT  " + " ".join(parts) + "\nMOTION BLOCKED"
+
+    def _apply_alarm_theme(self, phase: str) -> None:
+        """Turn the whole screen red ('on' = bright, 'off' = dark) or back to normal ('')."""
+        if phase != self._alarm_theme:
+            self._alarm_theme = phase
+            self.setStyleSheet({"on": ALARM_SCREEN_ON, "off": ALARM_SCREEN_OFF}.get(phase, ""))
 
     @staticmethod
-    def _set_axis_alarm(lbl: QLabel, triggered: bool) -> None:
-        want = "dro_value_alarm" if triggered else "dro_value"
+    def _set_axis_alarm(lbl: QLabel, triggered: bool, on: bool) -> None:
+        want = ("dro_value_alarm_on" if on else "dro_value_alarm") if triggered else "dro_value"
         if lbl.objectName() != want:
             lbl.setObjectName(want)
             lbl.style().unpolish(lbl)

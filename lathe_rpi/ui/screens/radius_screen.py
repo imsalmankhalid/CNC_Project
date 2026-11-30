@@ -1,154 +1,100 @@
 """
 Radius / Sphere Screen
 ======================
-Wizard for internal and external arc turning.
+Internal and external arc turning on the shared wizard layout (ui/wizard.py).
 """
 
 from __future__ import annotations
-from typing import TYPE_CHECKING
 
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import (
-    QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
-)
-from ui.theme import CLR_ACCENT, CLR_TEXT_DIM
+from typing import TYPE_CHECKING, Optional
+
+import config as cfg
 from core.state_manager import get_state
+from ui.wizard import StepSpec, WizardScreen, fmt_len
 
 if TYPE_CHECKING:
     from modes.radius_mode import RadiusMode
 
 
-class RadiusScreen(QWidget):
-    exit_requested = pyqtSignal()
+class RadiusScreen(WizardScreen):
+    TITLE = "\u25d4  Radius / Sphere"
 
-    _STEP_LABELS = {
-        0:  "Choose arc type",
-        2:  "Choose insert type",
-        4:  "Confirm insert size",
-        7:  "Touch tool to known OD, press OK",
-        10: "Move X to retract position, press OK",
-        13: "Enter arc radius",
-        16: "Touch tool to arc centre, press OK",
-        20: "Set depth of cut, press OK",
-        30: "Arc running...",
-        40: "Arc complete!",
+    PHASES = [
+        ("Setup", (0, 2, 4)),
+        ("Touch-off", (7, 10)),
+        ("Arc", (13, 16)),
+        ("Cut", (20, 30)),
+        ("Done", (40, 50)),
+    ]
+
+    STEPS = {
+        0:  StepSpec("Choose the arc type"),
+        2:  StepSpec("Choose the insert type"),
+        4:  StepSpec("Confirm the insert size"),
+        7:  StepSpec("Touch the tool to a known OD", "touch"),
+        10: StepSpec("Move X out to the retract position", "touch"),
+        13: StepSpec("Enter the arc radius"),
+        16: StepSpec("Move the tool so the DRO reads the arc centre", "touch"),
+        20: StepSpec("Set the depth of cut, then start", "choice", "START CUT"),
+        30: StepSpec("Arc running", "run"),
+        40: StepSpec("Arc complete", "done"),
+        50: StepSpec("Arc STOPPED - check the machine", "stop"),
     }
 
-    def __init__(self, mode: "RadiusMode", parent=None):
-        super().__init__(parent)
-        self._mode = mode
-        self._mode.register_step_changed(self._on_step_changed)
-        self._build_ui()
-        self._refresh()
-        self._dro_timer = QTimer(self)
-        self._dro_timer.timeout.connect(self._refresh_dro)
-        self._dro_timer.start(100)
+    VIEW_STEPS = frozenset({20, 30, 40, 50})
 
-    def _build_ui(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(16, 12, 16, 12)
-        root.setSpacing(8)
+    def __init__(self, mode: "RadiusMode", parent=None) -> None:
+        super().__init__(mode, parent)
 
-        title = QLabel("◔  Radius / Sphere")
-        title.setStyleSheet(
-            f"color: {CLR_ACCENT}; font-size: 20px; font-weight: bold;"
-        )
-        root.addWidget(title)
+    def progress(self) -> Optional[tuple[int, int]]:
+        s = self._mode.setup
+        return max(s.pass_current - 1, 0), s.pass_total
 
-        # Live DRO strip
-        dro_row = QHBoxLayout()
-        self._live_x = QLabel("X: +0.0000 mm")
-        self._live_x.setStyleSheet(
-            f"color: {CLR_ACCENT}; font-family: Consolas, monospace; font-size: 16px; font-weight: bold;"
-        )
-        self._live_z = QLabel("Z: +0.000 mm")
-        self._live_z.setStyleSheet(
-            f"color: {CLR_ACCENT}; font-family: Consolas, monospace; font-size: 16px; font-weight: bold;"
-        )
-        dro_row.addWidget(self._live_x)
-        dro_row.addStretch()
-        dro_row.addWidget(self._live_z)
-        root.addLayout(dro_row)
+    def hint(self, step: int) -> str:
+        if step == 16:
+            if self._mode.setup.arc_type == 1:
+                return "Ball on the bar end: Z = end face \u2212 R, X = 0 (on the axis)"
+            return "Cove: Z = middle of the cove, X = at or above the stock surface"
+        return super().hint(step)
 
-        self._prompt = QLabel("")
-        self._prompt.setObjectName("wizard_prompt")
-        root.addWidget(self._prompt)
+    def _doc_mm(self) -> float:
+        return self._mode.setup.cut_depth_cnt * cfg.X_PITCH / cfg.X_MTR_CNT_PER_REV
 
-        self._value_display = QLabel("")
-        self._value_display.setObjectName("wizard_value")
-        self._value_display.setAlignment(Qt.AlignCenter)
-        root.addWidget(self._value_display)
-
-        self._sub_info = QLabel("")
-        self._sub_info.setAlignment(Qt.AlignCenter)
-        self._sub_info.setStyleSheet(
-            f"color: {CLR_TEXT_DIM}; font-size: 18px;"
-        )
-        root.addWidget(self._sub_info)
-        root.addStretch()
-
-        nav = QHBoxLayout()
-        nav.setSpacing(8)
-        self._btn_dec  = QPushButton("▼")
-        self._btn_inc  = QPushButton("▲")
-        self._btn_ok   = QPushButton("✓  OK")
-        self._btn_exit = QPushButton("✕  EXIT")
-        self._btn_exit.setStyleSheet("color: #ff1744; border-color: #ff1744;")
-        for b in (self._btn_dec, self._btn_inc, self._btn_ok, self._btn_exit):
-            b.setMinimumSize(130, 64)
-            nav.addWidget(b)
-        self._btn_dec.clicked.connect(self._mode.select_prev)
-        self._btn_inc.clicked.connect(self._mode.select_next)
-        self._btn_ok.clicked.connect(self._mode.confirm)
-        self._btn_exit.clicked.connect(self._on_exit)
-        root.addLayout(nav)
-
-    def _on_step_changed(self, step: int) -> None:
-        self._refresh()
-
-    def _refresh(self) -> None:
-        step = self._mode.step
-        self._prompt.setText(self._STEP_LABELS.get(step, ""))
-        s  = self._mode.setup
-        st = get_state()
-        u  = st.unit_label()
-
+    def hero(self, step: int) -> tuple[str, str]:
+        m, s = self._mode, self._mode.setup
         if step == 0:
-            self._value_display.setText(self._mode.arc_type_label)
-        elif step == 2:
-            self._value_display.setText(self._mode.insert_type_label)
-        elif step == 4:
-            ins_val = s.insert_rad_mm * 2 if s.insert_type == 0 else s.insert_rad_mm
-            self._value_display.setText(f"{ins_val:.3f} mm")
-        elif step == 13:
-            rad_val = s.arc_radius_mm if st.unit_mm else s.arc_radius_mm / 25.4
-            self._value_display.setText(f"R = {rad_val:.2f} {u}")
-        elif step == 20:
-            doc = s.cut_depth_cnt * 2.0 / 800  # approx mm
-            self._value_display.setText(f"DOC = {doc:.3f} mm")
-            self._sub_info.setText(
-                f"Total passes: {s.pass_total}"
-            )
-        elif step == 30:
-            self._value_display.setText(
-                f"Pass {s.pass_current} / {s.pass_total}"
-            )
-        elif step == 40:
-            self._value_display.setText("✓  DONE")
+            return m.arc_type_label, "External = ball / convex,  Internal = cove / concave"
+        if step == 2:
+            return m.insert_type_label, "Round insert or small-radius diamond"
+        if step == 4:
+            size = s.insert_rad_mm * 2 if s.insert_type == 0 else s.insert_rad_mm
+            return f"{size:.3f} mm", "Insert diameter" if s.insert_type == 0 else "Corner radius"
+        if step == 13:
+            return f"R {fmt_len(s.arc_radius_mm)}", "Hold + / \u2212 to change quickly"
+        if step == 20:
+            return (f"DOC {fmt_len(self._doc_mm())}",
+                    f"{s.pass_total} passes   \u00b7   about {m.format_duration(m.time_left())}   "
+                    f"\u00b7   tool path R {fmt_len(m.path_radius_mm())}")
+        if step == 40:
+            return "\u2713  DONE", f"{s.pass_total} passes"
+        if step == 50:
+            return "\u2715  STOPPED", ""
+        return "", ""
 
-        nav_steps = {0, 2, 13, 20}
-        self._btn_dec.setVisible(step in nav_steps)
-        self._btn_inc.setVisible(step in nav_steps)
-        self._btn_ok.setVisible(step not in {30, 40})
+    def run_text(self) -> tuple[str, str]:
+        m, s = self._mode, self._mode.setup
+        return (f"Pass {s.pass_current} / {s.pass_total}",
+                f"{m.format_duration(m.time_left())} left")
 
-    def _refresh_dro(self) -> None:
-        st = get_state()
-        u = st.unit_label()
-        prec_x = 4 if st.unit_mm else 5
-        prec_z = 3 if st.unit_mm else 4
-        self._live_x.setText(f"X: {st.x_display():+.{prec_x}f} {u}")
-        self._live_z.setText(f"Z: {st.z_display():+.{prec_z}f} {u}")
-
-    def _on_exit(self) -> None:
-        self._mode.exit()
-        self.exit_requested.emit()
+    def summary(self) -> list[tuple[str, str]]:
+        m, s = self._mode, self._mode.setup
+        have_arc = s.pass_total > 0
+        return [
+            ("Arc", m.arc_type_label),
+            ("Insert", m.insert_type_label),
+            ("Radius", fmt_len(s.arc_radius_mm)),
+            ("Depth of cut", fmt_len(self._doc_mm())),
+            ("Passes", f"{s.pass_total}" if have_arc else "\u2014"),
+            ("Tool path R", fmt_len(m.path_radius_mm()) if have_arc else "\u2014"),
+            ("Estimate", m.format_duration(m.time_left()) if have_arc else "\u2014"),
+        ]

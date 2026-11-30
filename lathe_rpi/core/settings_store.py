@@ -2,8 +2,8 @@
 Persistent user settings
 ========================
 Tiny JSON store for operator-adjustable values that must survive a restart
-(currently the handwheel jog ratio).  Failures are never fatal: a missing or
-corrupt file just means the config defaults are used.
+(handwheel jog ratio and direction, Settings-screen preferences).  Failures are
+never fatal: a missing or corrupt file just means the config defaults are used.
 """
 
 from __future__ import annotations
@@ -55,9 +55,66 @@ def load_jog_ratio(axis: str) -> float:
     return min(max(ratio, lo), hi)
 
 
+def load_invert(axis: str) -> bool:
+    """Saved handwheel-direction invert flag for 'x' or 'z'."""
+    return bool(_read().get(f"invert_{axis}", False))
+
+
+def save_invert(axis: str, invert: bool) -> None:
+    data = _read()
+    data[f"invert_{axis}"] = bool(invert)
+    _write(data)
+
+
 def save_jog_ratio(axis: str, ratio: float) -> None:
     data = _read()
     data[f"jog_ratio_{axis}"] = round(float(ratio), 3)
+    _write(data)
+
+
+# Operator preferences from the Settings screen: config.py name -> (type, min, max).
+PREFS = {
+    "DEFAULT_UNIT_MM": (bool, None, None),
+    "LIMIT_SOUND": (bool, None, None),
+    "THRD_AUTO_SPRING": (int, 0, 4),
+    "THRD_C391": (float, 5.0, 30.0),
+}
+
+
+def _clean(key: str, value):
+    kind, lo, hi = PREFS[key]
+    value = kind(value)
+    return value if lo is None else min(max(value, lo), hi)
+
+
+def load_prefs() -> dict:
+    """Saved preferences, validated; unknown or bad entries are dropped."""
+    out = {}
+    for key, value in _read().get("prefs", {}).items():
+        if key in PREFS:
+            try:
+                out[key] = _clean(key, value)
+            except (TypeError, ValueError):
+                log.warning("Ignoring bad setting %s=%r", key, value)
+    return out
+
+
+def apply_prefs() -> None:
+    """Override config.py with the saved preferences (called at start-up)."""
+    for key, value in load_prefs().items():
+        setattr(cfg, key, value)
+
+
+def save_pref(key: str, value) -> None:
+    """Apply one preference now and keep it for the next start."""
+    value = _clean(key, value)
+    setattr(cfg, key, value)
+    data = _read()
+    data.setdefault("prefs", {})[key] = value
+    _write(data)
+
+
+def _write(data: dict) -> None:
     path = _path()
     tmp = path + ".tmp"
     try:

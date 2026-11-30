@@ -36,6 +36,7 @@ def scr(hw, st, monkeypatch):
     monkeypatch.setattr(AutoCalScreen, "RAMP_STEPS", 0)
     monkeypatch.setattr(AutoCalScreen, "BACKLASH_PAUSE_S", 0.0)
     monkeypatch.setattr(cfg, "AUTOCAL_PRELOAD_STEPS", 20)
+    st.unit_mm = True                      # the tests below type millimetres
     s = AutoCalScreen(hw)
     s.resize(800, 480)
     s.enter()

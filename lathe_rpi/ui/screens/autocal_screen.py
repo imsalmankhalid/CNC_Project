@@ -34,6 +34,7 @@ from core.autocal import (
     AXES, AxisParams, HandwheelCapture, MM_PER_IN, MoveRunner, TrialSet,
 )
 from core.state_manager import get_state
+from ui.jog_slider import JogSlider
 from ui.theme import CLR_ACCENT, CLR_AMBER, CLR_GREEN, CLR_RED, CLR_TEXT
 
 _BTN = "min-height: 38px; font-size: 14px; padding: 0 8px;"
@@ -138,14 +139,12 @@ class ValueEditor(QWidget):
         outer.addLayout(lay)
         self._label = QLabel(label)
         self._label.setStyleSheet(f"color: {CLR_TEXT}; font-size: 13px; background: transparent;")
-        self._label.setMinimumWidth(96)
+        self._label.setMinimumWidth(0)
         if label:
             lay.addWidget(self._label)
             lay.addStretch(1)
         if slider:
-            self._slider = QSlider(Qt.Horizontal)
-            self._slider.setObjectName("jog_slider")
-            self._slider.setMinimumHeight(30)
+            self._slider = JogSlider()
             self._slider.valueChanged.connect(self._on_slider)
             outer.addWidget(self._slider)
 
@@ -154,7 +153,7 @@ class ValueEditor(QWidget):
         self._btn_val = QPushButton("")
         self._btn_val.setStyleSheet(
             f"color: {CLR_ACCENT}; font-family: Consolas, monospace; font-size: 15px; "
-            "min-height: 34px; min-width: 96px; padding: 0 4px;")
+            "min-height: 34px; min-width: 84px; padding: 0 4px;")
         self._btn_val.clicked.connect(self._open_keypad)
         self._btn_inc = self._make_btn("+", 1)
         self._btn_inc2 = self._make_btn("++", coarse)

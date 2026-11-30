@@ -26,12 +26,14 @@ from ui.screens.thread_screen import ThreadScreen
 from ui.screens.profile_screen import ProfileScreen
 from ui.screens.radius_screen import RadiusScreen
 from ui.screens.autocal_screen import AutoCalScreen
+from ui.screens.settings_screen import SettingsScreen
 
-from core import autocal
+from core import autocal, settings_store
 from core.state_manager import get_state
 from core.motion_controller import MotionController
 from core.spindle import SpindleMonitor
 from core.halfnut import HalfNutController
+from core.limit_guard import LimitGuard
 from core.feed_calculator import FeedCalculator
 
 from modes.standard_mode import StandardMode
@@ -84,6 +86,7 @@ class MainWindow(QMainWindow):
     IDX_PROFILE = 3
     IDX_RADIUS  = 4
     IDX_AUTOCAL = 5
+    IDX_SETTINGS = 6
 
     def __init__(self, hw=None) -> None:
         super().__init__()
@@ -100,19 +103,25 @@ class MainWindow(QMainWindow):
 
         # Calibration saved from the auto-calibration screen overrides config.py
         autocal.load_and_apply()
+        # Settings-screen preferences override config.py too
+        settings_store.apply_prefs()
 
         # Core services
         self._state    = get_state()
+        self._state.unit_mm = cfg.DEFAULT_UNIT_MM
         self._motion   = MotionController(self._hw)
         self._spindle  = SpindleMonitor(self._hw)
         self._halfnut  = HalfNutController(self._hw)
         self._feed_calc = FeedCalculator(self._hw)
 
+        # Automatic modes step through this wrapper so they stop at a limit switch / E-STOP
+        self._guarded_hw = LimitGuard(self._hw)
+
         # Modes
         self._std_mode     = StandardMode(self._hw)
-        self._thread_mode  = ThreadingMode(self._hw)
-        self._profile_mode = ProfileMode(self._hw)
-        self._radius_mode  = RadiusMode(self._hw)
+        self._thread_mode  = ThreadingMode(self._guarded_hw)
+        self._profile_mode = ProfileMode(self._guarded_hw)
+        self._radius_mode  = RadiusMode(self._guarded_hw)
 
         # Screens
         self._stack = QStackedWidget()
@@ -131,6 +140,8 @@ class MainWindow(QMainWindow):
         self._stack.addWidget(self._profile_screen)  # 3
         self._stack.addWidget(self._radius_screen)   # 4
         self._stack.addWidget(self._autocal_screen)  # 5
+        self._settings_screen = SettingsScreen(self._hw)
+        self._stack.addWidget(self._settings_screen)  # 6
 
         # Wire navigation
         self._std_mode.register_mode_select_callback(self.show_mode_select)
@@ -142,6 +153,7 @@ class MainWindow(QMainWindow):
         self._profile_screen.exit_requested.connect(self._return_to_main)
         self._radius_screen.exit_requested.connect(self._return_to_main)
         self._autocal_screen.exit_requested.connect(self.show_mode_select)
+        self._settings_screen.exit_requested.connect(self.show_mode_select)
 
         # Keyboard shortcuts (handy on a desktop / with a keyboard attached):
         #   Ctrl+Q  → quit the application
@@ -198,6 +210,8 @@ class MainWindow(QMainWindow):
             self._stack.setCurrentIndex(self.IDX_RADIUS)
         elif mode_id == self._mode_sel_screen.AUTOCAL_ID:
             self._stack.setCurrentIndex(self.IDX_AUTOCAL)
+        elif mode_id == self._mode_sel_screen.SETTINGS_ID:
+            self._stack.setCurrentIndex(self.IDX_SETTINGS)
 
     # ── Shutdown ──────────────────────────────────────────────────────────────
 

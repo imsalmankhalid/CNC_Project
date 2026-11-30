@@ -43,7 +43,7 @@ def _windowed(monkeypatch):
 @pytest.fixture
 def hw():
     """Fresh MockInterface with a clean MachineState."""
-    reset_state()
+    reset_state().unit_mm = True        # these tests read mm
     interface = MockInterface()
     interface.initialise()
     return interface
