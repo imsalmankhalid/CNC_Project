@@ -17,7 +17,8 @@ refresh logic and the touch behaviour live here.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+import logging
 from typing import Optional
 
 from PyQt5.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
@@ -29,7 +30,10 @@ from PyQt5.QtWidgets import (
 
 import config as cfg
 from core.state_manager import get_state
+from log_setup import KV
 from ui.theme import CLR_ACCENT, CLR_AMBER, CLR_BORDER, CLR_GREEN, CLR_RED, CLR_TEXT
+
+log = logging.getLogger("ui.wizard")
 
 
 @dataclass(frozen=True)
@@ -211,7 +215,7 @@ class WizardScreen(QWidget):
         self._btn_exit.clicked.connect(self._on_exit)
         self._btn_ok = QPushButton("\u2713  ACCEPT")
         self._btn_ok.setObjectName("wizard_primary")
-        self._btn_ok.clicked.connect(self._mode.confirm)
+        self._btn_ok.clicked.connect(self._on_ok)
         nav.addWidget(self._btn_exit)
         nav.addStretch(1)
         nav.addWidget(self._btn_ok)
@@ -356,5 +360,20 @@ class WizardScreen(QWidget):
         return frozenset(s for s, spec in self.STEPS.items() if spec.kind in ("touch", "ready", "run")) | {30}
 
     def _on_exit(self) -> None:
+        log.info(KV("mode.exit", mode=self._mode_name(), step=self._mode.step))
         self._mode.exit()
         self.exit_requested.emit()
+
+    def _mode_name(self) -> str:
+        return type(self._mode).__name__.removesuffix("Mode")
+
+    def _on_ok(self) -> None:
+        """Main button: run the step, then log what the operator did and what was recorded."""
+        before = self._mode.step
+        st = get_state()
+        self._mode.confirm()
+        setup = {f.name: getattr(self._mode.setup, f.name) for f in fields(self._mode.setup)
+                 if isinstance(getattr(self._mode.setup, f.name), (int, float, str))
+                 and f.name not in ("mode", "step", "to", "fault", "z", "x")}
+        log.info(KV("mode.confirm", mode=self._mode_name(), step=before, to=self._mode.step,
+                    fault=self._mode.fault or "-", z=st.mtr_pos_z, x=st.mtr_pos_x, **setup))

@@ -13,6 +13,7 @@ import logging
 import os
 
 import config as cfg
+from log_setup import KV
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +62,7 @@ def load_invert(axis: str) -> bool:
 
 
 def save_invert(axis: str, invert: bool) -> None:
+    log.info(KV("settings.change", key=f"invert_{axis}", value=bool(invert)))
     data = _read()
     data[f"invert_{axis}"] = bool(invert)
     _write(data)
@@ -108,6 +110,7 @@ def apply_prefs() -> None:
 def save_pref(key: str, value) -> None:
     """Apply one preference now and keep it for the next start."""
     value = _clean(key, value)
+    log.info(KV("settings.change", key=key, value=value))
     setattr(cfg, key, value)
     data = _read()
     data.setdefault("prefs", {})[key] = value

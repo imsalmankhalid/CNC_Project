@@ -198,7 +198,7 @@ class RadiusMode(BaseMode):
 
         s.pass_radii_mm = radii
         s.pass_total = len(radii)
-        log.debug(KV("radius.plan", type="ext" if self._external else "int", R=s.arc_radius_mm,
+        log.info(KV("radius.plan", type="ext" if self._external else "int", R=s.arc_radius_mm,
                      ins=s.insert_rad_mm, rp=rp, doc=doc, stock_above=stock_above_centre,
                      centre=[s.arc_centre_z, s.arc_centre_x], radii=radii))
         return True
@@ -249,7 +249,7 @@ class RadiusMode(BaseMode):
                     self._pace(t0, dist, feed_mm)
 
                 dt = time.monotonic() - t0
-                log.debug(KV("radius.pass", n=pass_idx + 1, of=s.pass_total, rp=rp, steps=n,
+                log.info(KV("radius.pass", n=pass_idx + 1, of=s.pass_total, rp=rp, steps=n,
                              r_mid=r_mid, r_end=self._radius_now(zc, xc),
                              end_mm=[(st.mtr_pos_z - pcz) / zc, (st.mtr_pos_x - pcx) / xc],
                              mm=dist, s=dt, feed=dist / dt * 60.0 if dt else 0.0, feed_set=feed_mm))

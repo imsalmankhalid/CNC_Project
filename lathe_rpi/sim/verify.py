@@ -544,6 +544,8 @@ def verify_log(records, add, geometry: Optional[dict] = None) -> None:
     for _t, e, kv in records:
         if e == "motion.fault":
             add("log", "log motion fault", False, "none", " ".join(f"{k}={v}" for k, v in kv.items()))
+        elif e == "system.error":
+            add("log", "log program error", False, "none", " ".join(f"{k}={v}" for k, v in kv.items()))
 
 
 def _feed_check(add, tag, passes) -> None:

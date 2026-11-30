@@ -280,7 +280,7 @@ class ThreadingMode(BaseMode):
         s.pass_num = 0
         s.spring_count = 0
         self._pass_actual = {}
-        log.debug(KV("thread.plan", size=_name, pitch=pitch, od=od_nom, od_meas=s.od_meas_offset,
+        log.info(KV("thread.plan", size=_name, pitch=pitch, od=od_nom, od_meas=s.od_meas_offset,
                      pitch_dia=pitch_dia, depth_nom_mm=s.depth_nominal_mm, c391=s.c391_offset,
                      tip=s.tip_pos, total=s.infeed_total, nap=s.nap, rpm_rec=s.rpm_actual,
                      rpm_max=rpm_max, cpr=self.counts_per_spindle_rev(),
@@ -323,7 +323,7 @@ class ThreadingMode(BaseMode):
             self._move_to("Z", z_from - z_sign * Z_APPROACH_MM * zc)
             self._move_to("Z", z_from)
             self._move_to("X", s.tip_pos + infeed)
-            log.debug(KV("thread.pass", n=s.pass_num + 1, of=len(s.schedule), label=label, rpm=rpm,
+            log.info(KV("thread.pass", n=s.pass_num + 1, of=len(s.schedule), label=label, rpm=rpm,
                          x=st.mtr_pos_x, infeed=infeed, z_from=z_from, offset=offset, len=length))
             self._cut_synced(self.counts_per_spindle_rev(), z_sign, length)
             self._move_to("X", s.x_retract)
@@ -425,7 +425,7 @@ class ThreadingMode(BaseMode):
             else:
                 time.sleep(0.00005)
         # max_lag = worst counts behind the spindle; grows when the HAL cannot keep up.
-        log.debug(KV("thread.sync", revs=revs, moved=moved, cpr=counts_per_rev, max_lag=max_lag,
+        log.info(KV("thread.sync", revs=revs, moved=moved, cpr=counts_per_rev, max_lag=max_lag,
                      lag_ms=max_lag * period_us / counts_per_rev / 1000.0,
                      missed=missed, glitches=glitches, start_lat_us=start_lat_us,
                      rpm_lo=60e6 / p_hi, rpm_hi=60e6 / p_lo,

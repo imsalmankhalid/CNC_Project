@@ -16,6 +16,7 @@ The DRO values update via a QTimer at 20 Hz from MachineState.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from PyQt5.QtCore import Qt, QTimer
@@ -31,6 +32,7 @@ from ui.theme import (
 import config as cfg
 from core.settings_store import load_invert, load_jog_ratio, save_invert, save_jog_ratio
 from core.state_manager import get_state
+from log_setup import KV
 from ui.jog_slider import JogSlider
 
 if TYPE_CHECKING:
@@ -439,6 +441,7 @@ class MainScreen(QWidget):
 
     def _on_estop(self) -> None:
         st = self._state
+        logging.getLogger("ui.main").warning(KV("safety.estop", on=not st.estop, z=st.mtr_pos_z, x=st.mtr_pos_x))
         if st.estop:
             st.estop = False
             self._btn_estop.setText("⬛ E-STOP")

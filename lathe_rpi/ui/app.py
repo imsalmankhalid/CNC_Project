@@ -9,6 +9,7 @@ Selects real vs. mock hardware backend based on platform detection.
 from __future__ import annotations
 
 import sys
+import logging
 import platform
 
 from PyQt5.QtCore import Qt, QTimer
@@ -40,6 +41,9 @@ from modes.standard_mode import StandardMode
 from modes.threading_mode import ThreadingMode
 from modes.profile_mode import ProfileMode
 from modes.radius_mode import RadiusMode
+from log_setup import KV
+
+log = logging.getLogger("ui.app")
 
 
 def _create_hardware():
@@ -100,6 +104,8 @@ class MainWindow(QMainWindow):
 
         # Hardware – accept injected interface (for testing/demo) or auto-detect
         self._hw = hw if hw is not None else _create_hardware()
+        log.info(KV("session.hardware", backend=type(self._hw).__name__, limits=cfg.LIMITS_ENABLED,
+                    limit_nc=cfg.LIMIT_NORMALLY_CLOSED, halfnut_invert=cfg.HALFNUT_INVERT, adc=cfg.ADC_BACKEND))
 
         # Calibration saved from the auto-calibration screen overrides config.py
         autocal.load_and_apply()
@@ -185,6 +191,7 @@ class MainWindow(QMainWindow):
         self._stack.setCurrentIndex(self.IDX_MODESEL)
 
     def _return_to_main(self) -> None:
+        log.info(KV("mode.enter", mode="DRO"))
         self._std_mode.enter()
         self._stack.setCurrentIndex(self.IDX_MAIN)
 
@@ -199,6 +206,8 @@ class MainWindow(QMainWindow):
         if mode_id == -1 or mode_id == 0:
             self._return_to_main()
             return
+        log.info(KV("mode.enter", mode={1: "Threading", 3: "Profile", 4: "Radius", 90: "Calibration",
+                                         91: "Settings"}.get(mode_id, mode_id)))
         if mode_id == 1:
             self._thread_mode.enter()
             self._stack.setCurrentIndex(self.IDX_THREAD)
@@ -216,6 +225,7 @@ class MainWindow(QMainWindow):
     # ── Shutdown ──────────────────────────────────────────────────────────────
 
     def closeEvent(self, event) -> None:
+        log.info(KV("session.end"))
         self._autocal_screen.leave()
         self._hn_timer.stop()
         self._std_timer.stop()
