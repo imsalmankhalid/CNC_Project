@@ -100,9 +100,57 @@ w.show_mode_select()
 shot("05_mode_select")
 w._mode_sel_screen.mode_selected.emit(w._mode_sel_screen.AUTOCAL_ID)
 cal = w._autocal_screen
-for i, name in enumerate(["motor", "handwheel", "backlash", "review"]):
+st.spindle_rpm = 0                         # calibration refuses to move with the spindle running
+settle()
+for i, name in enumerate(["motor", "handwheel", "backlash", "review", "machine"]):
     cal._show_page(i)
     shot(f"{6 + i:02d}_calibration_{name}")
+
+# Calibration guide: the screen in the states the operator sees (docs/CALIBRATION_GUIDE.md)
+cal._set_axis("z")
+cal._show_page(0)
+cal._last_dir["z"] = 1                     # as if TAKE UP SLACK had run
+cal._refresh_all()
+shot("cal_1_motor_ready")
+steps = cal._motor_move_steps()
+cal._motor.update(ran=True, steps=steps)
+exp = steps / cal._params().steps_per_mm
+cal._motor_dial.configure(cal._d(0.5 * exp), cal._d(1.5 * exp), 0.0001, cal._dec, f" {cal._unit}",
+                          value=cal._d(exp * 0.985))
+cal._refresh_all()
+shot("cal_2_motor_dial_entered")
+cal._on_motor_add()
+cal._motor.update(dir=-1, ran=False)
+cal._trials["z"].add_motor(-1, -steps, exp * 0.986)
+cal._refresh_all()
+shot("cal_3_motor_two_trials")
+
+cal._show_page(1)
+cal._on_hw_start()
+for _ in range(100):                       # one handwheel turn (200 counts), turned steadily
+    hw.simulate_z_encoder(2)
+    settle(1)
+settle(20)
+cal._on_hw_done()
+settle(40)
+cal._hw_dial.set_value(cal._hw_dial.value() * 0.985)
+cal._refresh_all()
+shot("cal_4_handwheel_captured")
+cal._on_hw_add()
+
+cal._show_page(2)
+cal._bl.update(ran=True, steps=200)
+cal._bl_dial.set_value(cal._d(0.02))
+cal._refresh_all()
+shot("cal_5_backlash_entered")
+cal._on_bl_add()
+
+cal._show_page(3)
+shot("cal_6_review")
+cal._btn_apply.click()
+shot("cal_7_apply_confirm")
+cal._trials["z"].clear()
+cal._apply_armed_at = 0.0
 cal._on_exit()
 w._mode_sel_screen.mode_selected.emit(w._mode_sel_screen.SETTINGS_ID)
 shot("05b_settings")

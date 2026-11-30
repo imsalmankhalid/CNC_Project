@@ -416,6 +416,8 @@ Passes follow the Arduino schedule:
 
 ### 7.6 Calibration (dial indicator)
 
+> **Step-by-step operator instructions with screenshots: [CALIBRATION_GUIDE.md](CALIBRATION_GUIDE.md).** Below is a summary.
+
 1. **MOTOR**
    - Mount the dial on the slide and choose the axis.
    - Press **TAKE UP SLACK**, zero the dial, then press **RUN MOVE**.
@@ -428,6 +430,24 @@ Passes follow the Arduino schedule:
    - Check the proposed steps/mm, counts/turn and travel/turn; SKIP any you don't want.
    - **APPLY** (tap twice) makes them live and saves `autocal.json`. **REVERT TO START** undoes it.
    - Changes larger than 50% are refused, which usually means mm and inch were mixed up.
+5. **MACHINE** (both axes)
+   - **Feed knob:** turn it fully down, press **SET MIN**; fully up, press **SET MAX**; then **SAVE RANGE**. The full 0.5–50 IPM range then matches the knob's real travel.
+   - **C391 gauge offset:** on one turned OD, touch the C391 gauge and press **RECORD GAUGE**. Touch the threading tip and press **RECORD TIP**, then **SAVE OFFSET**. Threading uses this for the final depth.
+   - **Spindle sensor:** shows the live RPM, so you can check the index sensor.
+
+![Machine page](docs/images/10_calibration_machine.png)
+
+**What is saved and reloaded at every start:**
+
+| Calibration | Saved in | Used for |
+|---|---|---|
+| Motor steps/mm, encoder counts/turn, handwheel travel (X and Z) | `autocal.json` (APPLY) | DRO, handwheel following, all automatic moves |
+| Feed knob range | `autocal.json` (SAVE RANGE) | Feed rate (half-nut, profile, radius) |
+| C391 gauge offset | `user_settings.json` (SAVE OFFSET or Settings) | Thread depth |
+| Backlash | `autocal.json` | **Recorded only.** The software does not compensate it. Threading takes up backlash with its approach move. |
+| Every trial | `autocal_history.jsonl` | Audit trail |
+
+Handwheel direction (WHEEL NORMAL/REVERSED) and jog ratios are saved from the DRO screen.
 
 ---
 
@@ -436,7 +456,7 @@ Passes follow the Arduino schedule:
 | File | Holds | Written by |
 |---|---|---|
 | `config.py` | Machine defaults: geometry, pins, limits, feeds, step rate | You (text editor) |
-| `autocal.json` | Calibrated steps/mm, encoder counts and handwheel travel. It overrides `config.py` at start-up. | Calibration screen |
+| `autocal.json` | Calibrated steps/mm, encoder counts, handwheel travel, feed knob range and backlash. It overrides `config.py` at start-up. | Calibration screen |
 | `autocal_history.jsonl` | Every calibration trial (audit trail) | Calibration screen |
 | `user_settings.json` | Jog ratios, wheel directions, Settings-screen preferences | DRO and Settings screens |
 | `logs/lathe.log` | Rotating log (8 MB × 3) with one-line trace records (`thread.pass …`) | The program |
@@ -500,7 +520,26 @@ The report and logs go to `logs/sim/`. The exit code is 0 only if every check pa
 python sim_run.py --verify-log logs/lathe.log
 ```
 
-Every thread, profile, radius and half-nut record is recomputed and compared, and any `motion.fault` is listed.
+Every thread, profile, radius and half-nut record is recomputed and compared, and any `motion.fault` or program error is listed.
+
+**Logs to send for help:** `python log_setup.py --bundle` writes `logs/support_<time>.zip`. It contains `lathe.log*`, `config.py`, `autocal.json`, the calibration history, `user_settings.json` and the software version. `python log_setup.py logs/lathe.log thread.` prints just the thread records as JSON.
+
+`logs/lathe.log` holds one-line trace records (`event key=value …`), written at INFO so they are kept even without `--debug`:
+
+| Event | When | Fields |
+|---|---|---|
+| `session.start` / `session.hardware` / `session.end` | start, HAL chosen, exit | date, git version, Python, OS, back-end, limit and half-nut settings |
+| `machine.geometry`, `calib.apply` | start, calibration | steps/mm in use |
+| `mode.enter` / `mode.confirm` / `mode.exit` | every wizard button press | mode, step → next step, refusal reason, X/Z counts, all setup values |
+| `thread.plan` / `thread.pass` / `thread.sync` | plan, each pass | depth schedule; infeed and offset; revs, lag, missed/late index pulses, RPM range |
+| `profile.plan` / `profile.pass`, `radius.plan` / `radius.pass` | plan, each pass | levels, depth, radii, arc radius check, feed vs set |
+| `halfnut.feed` | end of each power feed | set and actual feed, distance, stop reason |
+| `safety.limit`, `safety.estop` | switch or E-STOP changes | all four switches, position, mode |
+| `motion.fault` | an automatic move stopped | reason, position, E-STOP and limit state |
+| `settings.change` | Settings screen, wheel direction | key and value |
+| `system.error` | any uncaught exception, in any thread | thread, error, full traceback |
+
+`--debug` (or `DEBUG_HAL = True`) adds per-step handwheel and HAL lines. Those are useful for wiring problems but large; set `DEBUG_HAL = False` for normal use.
 
 ### 10.3 Tests
 
@@ -514,6 +553,26 @@ There are about 330 tests: modes, sync, safety interlocks, every screen fits 800
 ---
 
 ## 11. Troubleshooting
+
+### 11.1 How to debug a problem
+
+1. **Reproduce it with full logging:** `./run_lathe.sh --debug`, or set `DEBUG_HAL = True` in `config.py`. Note the time and what you pressed.
+2. **Check the log for errors:**
+   ```bash
+   grep -E "system.error|motion.fault|safety\." logs/lathe.log    # crashes, stopped moves, limits/E-STOP
+   python sim_run.py --verify-log logs/lathe.log                  # re-checks every thread/profile/radius pass
+   python log_setup.py logs/lathe.log thread.                      # just the thread records, as JSON
+   ```
+3. **Read the job:**
+   - `mode.confirm` lines show each wizard step, the value entered and why a step was refused.
+   - `*.plan` / `*.pass` / `*.sync` show what the algorithm computed and what the motors did.
+4. **Hardware symptoms** (no movement, wrong axis, no RPM, IPM stuck): run the bench scripts in `test/` with the main program closed:
+   - `python test/gpio_read.py`: inputs and switches
+   - `python test/enc_drive_motor.py`: handwheel → motor
+   - `python test/test_c3.py`: spindle sensor
+   - `i2cdetect -y 1`: ADC at 0x48
+5. **Try it without the machine:** `python sim_run.py --job <job>` replays a job on simulated hardware, to see whether the problem is in the software or the machine.
+6. **Send it:** `python log_setup.py --bundle` and share the `logs/support_<time>.zip` with a short note: what you did, what you expected, and the time it happened.
 
 | Symptom | Likely cause | What to do |
 |---|---|---|

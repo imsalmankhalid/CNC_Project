@@ -276,6 +276,7 @@ Pick **X AXIS** or **Z AXIS** (top), and **UNITS** mm/inch for everything you ty
 | **2 HANDWHEEL** | **Start**, turn the handwheel (ideally 1 turn, back to a mark), **Done**. Encoder counts, motor steps and DRO are captured live. | Turns made, dial reading | Encoder **counts per turn**; DRO vs dial; warns if steps are lost while following |
 | **3 BACKLASH** | Out and back by the same step count. | The needle's leftover | Backlash in mm and steps (recorded) |
 | **4 REVIEW** | Proposed values are worked out from all trials of the chosen axis. Each row can be edited or set to SKIP. | — | **APPLY** (tap twice) makes them live and saves them to `autocal.json`; **REVERT TO START** undoes it |
+| **5 MACHINE** | Feed knob range (SET MIN / SET MAX / SAVE RANGE), C391 gauge offset (RECORD GAUGE / RECORD TIP / SAVE OFFSET), live spindle RPM. | Knob at both ends; gauge and tip touches on one OD | Knob range in `autocal.json`; C391 offset in `user_settings.json`; both reloaded at start |
 
 Tips: repeat each test in both directions (the review warns if they disagree by more than 3 %, or if repeated trials differ by more than 2 %), and run a MOTOR test again after APPLY — the DRO should now match the dial.  A change of more than 50 % is refused (usually a mm/inch mix-up).
 
