@@ -419,10 +419,10 @@ class Rpi5Interface(HardwareInterface):
     def read_limit_switch(self, axis: str, direction: str) -> bool:
         btn = self._limits.get((axis, direction))
         if btn:
-            # Normally-closed switch: triggered when circuit opens (pin goes HIGH)
-            # is_pressed=True means pin is LOW (normal, not triggered)
-            # is_pressed=False means pin is HIGH (triggered)
-            return not btn.is_pressed
+            # is_pressed = pin LOW = contact closed to GND (pull-up).
+            # NC switch: hit = contact opens; NO switch: hit = contact closes.
+            closed = bool(btn.is_pressed)
+            return not closed if getattr(cfg, "LIMIT_NORMALLY_CLOSED", True) else closed
         return False
 
     # ── Timing helpers ───────────────────────────────────────────────────────

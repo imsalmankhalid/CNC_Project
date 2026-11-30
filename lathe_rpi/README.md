@@ -548,7 +548,17 @@ cd lathe_rpi
 QT_QPA_PLATFORM=offscreen python -m pytest tests -q --ignore=tests/test_ui_visual.py
 ```
 
-There are about 330 tests: modes, sync, safety interlocks, every screen fits 800×480, wizards, calibration, settings and the simulator. Timing tests allow 25 ms of desktop scheduler stalls; on a heavily loaded PC some can fail occasionally, so re-run them. `tests/test_ui_visual.py` crashes Python 3.14 + PyQt5 on Windows; skip it there.
+There are about 410 tests and they cover **96%** of the application code. They include:
+
+- the modes, thread sync and safety interlocks
+- the real Pi HALs (gpiozero/lgpio and pigpio), run against fake GPIO modules
+- every screen and button, and that every screen fits 800×480
+- wizards, calibration, settings, logging and saved-file robustness
+- the simulator and its command line
+
+Coverage report: `python -m pytest tests --ignore=tests/test_ui_visual.py --cov=core --cov=hal --cov=modes --cov=sim --cov=ui --cov=log_setup --cov=sim_run --cov-report=term-missing` (needs `pip install pytest-cov`).
+
+Timing tests allow 25 ms of desktop scheduler stalls; on a heavily loaded PC some can fail occasionally, so re-run them. `tests/test_ui_visual.py` crashes Python 3.14 + PyQt5 on Windows; skip it there.
 
 ---
 
