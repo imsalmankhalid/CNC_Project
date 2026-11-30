@@ -1,0 +1,28 @@
+Drill report for hat.kicad_pcb
+Created on 2026-09-29T13:50:05
+
+Copper Layer Stackup:
+    =============================================================
+    L1 :  F.Cu                      front
+    L2 :  B.Cu                      back
+
+
+Drill file 'hat-PTH-drl.gbr' contains
+    plated through holes:
+    =============================================================
+    T1  0.600mm  0.0236"  (8 holes))
+    T2  0.800mm  0.0315"  (62 holes))
+    T3  0.900mm  0.0354"  (6 holes))
+    T4  1.000mm  0.0394"  (53 holes)  (with 3 slots)
+    T5  1.100mm  0.0433"  (35 holes))
+
+    Total plated holes count 164
+
+
+Drill file 'hat-NPTH-drl.gbr' contains
+    unplated through holes:
+    =============================================================
+    T1  1.100mm  0.0433"  (14 holes))
+    T2  2.700mm  0.1063"  (4 holes))
+
+    Total unplated holes count 18

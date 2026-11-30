@@ -1,0 +1,31 @@
+Ref,Val,Package,PosX,PosY,Rot,Side
+"J1","GPIO","PinSocket_2x20_P2.54mm_Vertical",8.370000,51.230000,-90.000000,bottom
+"7805","L7805","TO-220-3_Vertical",3.000000,30.050000,0.000000,top
+"C3","100uF 50v","C_Radial_D8.0mm_H11.5mm_P3.50mm",3.000000,22.000000,0.000000,top
+"C4","10uF 25v","C_Radial_D8.0mm_H11.5mm_P3.50mm",3.000000,12.000000,0.000000,top
+"D1","LED","LED_D5.0mm",-8.270000,55.615000,0.000000,top
+"D2","LED","LED_D5.0mm",45.965000,42.000000,0.000000,top
+"D3","LED","LED_D5.0mm",45.965000,31.295000,0.000000,top
+"IRF4905","IRF4905","TO-220-3_Vertical",16.460000,44.000000,0.000000,top
+"IRF4905","IRF4905","TO-220-3_Vertical",29.000000,44.000000,0.000000,top
+"J2","x axis motor","TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal",29.460000,4.032500,0.000000,top
+"J3","Z axis motor","TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal",19.460000,4.000000,0.000000,top
+"J4","x axis enc","TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal",-11.000000,25.620000,-90.000000,top
+"J5","z axis enc","TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal",-11.000000,13.080000,-90.000000,top
+"J6","Pot","TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal",-10.460000,35.080000,-90.000000,top
+"J7","Limit switches","TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal",48.000000,4.000000,0.000000,top
+"J8","Screw_Terminal_01x02","TerminalBlock_Phoenix_MPT-0,5-2-2.54_1x02_P2.54mm_Horizontal",40.000000,4.000000,0.000000,top
+"J9","Barrel_Jack_Switch","BarrelJack_Horizontal",0.000000,45.000000,0.000000,top
+"J10","Conn_01x10","PinSocket_1x10_P2.54mm_Vertical",15.795000,58.795000,90.000000,top
+"J12","Speed sensor","TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal",9.460000,4.000000,0.000000,top
+"R5","10k","R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",55.000000,14.190000,90.000000,top
+"R6","10k","R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",58.000000,14.000000,90.000000,top
+"R7","10k","R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",52.000000,14.190000,90.000000,top
+"R8","10k","R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",49.000000,14.190000,90.000000,top
+"R9","10k","R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",-2.000000,51.190000,90.000000,top
+"R10","100k","R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",41.000000,39.190000,90.000000,top
+"R11","100k","R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",7.000000,46.000000,-90.000000,top
+"R12","470","R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",61.000000,42.000000,180.000000,top
+"R13","470","R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal",61.000000,31.000000,180.000000,top
+"U3","74HC245","DIP-20_W7.62mm_Socket",38.240000,36.000000,-90.000000,top
+"U4","74HC245","DIP-20_W7.62mm_Socket",38.100000,24.000000,-90.000000,top

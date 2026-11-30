@@ -1,0 +1,275 @@
+Cmp-Mod V01 Created by PcbNew   date = 2026-09-29T13:52:10
+
+BeginCmp
+TimeStamp = 053b04ed-1a95-41dd-9eab-8de6f10468a8
+Path = /c7ac5816-249c-4cf9-baea-bba516b7f293
+Reference = J3;
+ValeurCmp = Z axis motor;
+IdModule  = TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 0a6e50d6-93ca-483e-a6d1-3a79c6c24770
+Path = /1037b5b2-1ca5-4bc1-a86a-9df43214bda8
+Reference = J5;
+ValeurCmp = z axis enc;
+IdModule  = TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 0beff73c-ea66-46e4-96f9-c0c7195d2160
+Path = 
+Reference = MH2;
+ValeurCmp = MountingHole_2.7mm_M2.5;
+IdModule  = MountingHole:MountingHole_2.7mm_M2.5;
+EndCmp
+
+BeginCmp
+TimeStamp = 119692f9-535a-4a65-a30b-30ca05d4f74c
+Path = /459e1fd9-0559-4daf-a71f-05d20a492344
+Reference = R11;
+ValeurCmp = 100k;
+IdModule  = Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 18d94e55-35d1-424d-8c99-54550dc64f8d
+Path = /addadd48-d757-4191-98cd-7af09ae95a14
+Reference = R13;
+ValeurCmp = 470;
+IdModule  = Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 1c9231b3-39ea-4b90-aafa-525f913cd869
+Path = /6c14b4dd-13a9-49b9-965e-643a4c11b186
+Reference = J12;
+ValeurCmp = Speed sensor;
+IdModule  = TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 1ed468c3-3367-4666-ab5e-9594a93c0ac6
+Path = /b6bba16a-961b-4ada-86f6-027ba5060a94
+Reference = U4;
+ValeurCmp = 74HC245;
+IdModule  = Package_DIP:DIP-20_W7.62mm_Socket;
+EndCmp
+
+BeginCmp
+TimeStamp = 258d9d62-1ce6-45d0-b32d-c3b6bf940a87
+Path = /c3d67756-3f0c-490d-b4ef-27eb281d33ac
+Reference = D2;
+ValeurCmp = LED;
+IdModule  = LED_THT:LED_D5.0mm;
+EndCmp
+
+BeginCmp
+TimeStamp = 2ab5fe9e-2627-4d1f-a35c-92133475c004
+Path = /e8b27b17-5ad7-49cb-8cf8-a30c9e6f9783
+Reference = R8;
+ValeurCmp = 10k;
+IdModule  = Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 317de62f-fcd4-479a-8a10-01f7ae4e1a55
+Path = /384e0e00-a127-4828-8010-db7581e7eda2
+Reference = IRF4905;
+ValeurCmp = IRF4905;
+IdModule  = Package_TO_SOT_THT:TO-220-3_Vertical;
+EndCmp
+
+BeginCmp
+TimeStamp = 3954688c-f214-4ba3-a2ad-7c9b039acb3b
+Path = /f3f18ead-3d1e-425c-9671-7bdfa3affaf3
+Reference = R9;
+ValeurCmp = 10k;
+IdModule  = Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 3c5fe6f4-ac68-4cc6-b64a-4e044e01e92b
+Path = /194e36ea-9cf4-48c7-9434-7073574173a0
+Reference = R7;
+ValeurCmp = 10k;
+IdModule  = Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 3e88591d-ed3b-45c9-b277-c784fec247e7
+Path = /ecb73658-15f2-4f38-8d35-95bc9735f93b
+Reference = U3;
+ValeurCmp = 74HC245;
+IdModule  = Package_DIP:DIP-20_W7.62mm_Socket;
+EndCmp
+
+BeginCmp
+TimeStamp = 4d319a1f-85af-4e0a-bfac-f42e03ece9e4
+Path = /9ee61d25-870a-4ed0-ba3b-bcc29511f017
+Reference = D3;
+ValeurCmp = LED;
+IdModule  = LED_THT:LED_D5.0mm;
+EndCmp
+
+BeginCmp
+TimeStamp = 4e1a7e37-d844-4b7f-b011-1962e5f6e282
+Path = /2cc2e5e0-e2db-41d6-8e9d-85091ecf6653
+Reference = R12;
+ValeurCmp = 470;
+IdModule  = Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 57767cb6-f806-4090-b876-132d1c94e9a9
+Path = /d59d2add-6be7-4e35-a3e5-413ccc7e550c
+Reference = C4;
+ValeurCmp = 10uF 25v;
+IdModule  = Capacitor_THT:C_Radial_D8.0mm_H11.5mm_P3.50mm;
+EndCmp
+
+BeginCmp
+TimeStamp = 63b6bc5d-7b0e-4bae-bb87-666378503a2f
+Path = /da680170-49b2-4417-90fd-3c656231b228
+Reference = R6;
+ValeurCmp = 10k;
+IdModule  = Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 6604f3cc-d283-42b2-a2f3-406da1c759e2
+Path = /83ca8b3a-0048-477b-953b-8bf4b5acc369
+Reference = J7;
+ValeurCmp = Limit switches;
+IdModule  = TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 68c33d4f-a907-4a17-9d20-0a5fe5e1cbaf
+Path = /466f57a8-1f5a-4c03-9c20-c970cabb7ea7
+Reference = J8;
+ValeurCmp = Screw_Terminal_01x02;
+IdModule  = TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-2-2.54_1x02_P2.54mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 693267d6-d68e-4c6e-a1fd-34cde5f87e0d
+Path = /aae7cc79-ece4-4232-a989-857cee47fcf3
+Reference = J6;
+ValeurCmp = Pot;
+IdModule  = TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 6ec9981b-6b8b-4b97-85e1-8a9b7785d5d4
+Path = /888240b1-c987-475a-9e44-06002cc9c7fe
+Reference = R5;
+ValeurCmp = 10k;
+IdModule  = Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 702699ca-aab6-499a-b786-6a93fc494a5e
+Path = /ee409c57-2de8-4876-810a-e20b0229fda5
+Reference = J2;
+ValeurCmp = x axis motor;
+IdModule  = TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-3-2.54_1x03_P2.54mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = 74466c9d-1088-4642-ba2e-70dfee3cc082
+Path = /c24debbe-db13-4657-8619-95dcd070ca87
+Reference = IRF4905;
+ValeurCmp = IRF4905;
+IdModule  = Package_TO_SOT_THT:TO-220-3_Vertical;
+EndCmp
+
+BeginCmp
+TimeStamp = 7e8d827e-a7ed-44d4-95fc-a91af7cef820
+Path = 
+Reference = MH3;
+ValeurCmp = MountingHole_2.7mm_M2.5;
+IdModule  = MountingHole:MountingHole_2.7mm_M2.5;
+EndCmp
+
+BeginCmp
+TimeStamp = 89efe179-e83b-40db-abd4-3fc7739e57ac
+Path = 
+Reference = MH1;
+ValeurCmp = MountingHole_2.7mm_M2.5;
+IdModule  = MountingHole:MountingHole_2.7mm_M2.5;
+EndCmp
+
+BeginCmp
+TimeStamp = a4a8373b-1a9f-4ece-b2b4-4d068eab13be
+Path = /23cba669-51cc-49e6-807e-74d2c245e927
+Reference = J10;
+ValeurCmp = Conn_01x10;
+IdModule  = Connector_PinSocket_2.54mm:PinSocket_1x10_P2.54mm_Vertical;
+EndCmp
+
+BeginCmp
+TimeStamp = afe05a48-86f1-4200-b9cd-b2e77c2c187e
+Path = /b9cb0a88-bf15-484c-bfa2-f83a636df8df
+Reference = R10;
+ValeurCmp = 100k;
+IdModule  = Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = b95a11e0-9fc2-4733-be77-a040b57b4fb5
+Path = /b797a38a-5de9-4312-8c21-ad6814517f8e
+Reference = 7805;
+ValeurCmp = L7805;
+IdModule  = Package_TO_SOT_THT:TO-220-3_Vertical;
+EndCmp
+
+BeginCmp
+TimeStamp = c5d6c104-5680-4140-a821-8340078f5018
+Path = 
+Reference = MH4;
+ValeurCmp = MountingHole_2.7mm_M2.5;
+IdModule  = MountingHole:MountingHole_2.7mm_M2.5;
+EndCmp
+
+BeginCmp
+TimeStamp = c7b46255-f8df-4a03-b8b4-a7ed896b77ef
+Path = /0253a362-802f-41fa-9331-dc3fa392ff8c
+Reference = C3;
+ValeurCmp = 100uF 50v;
+IdModule  = Capacitor_THT:C_Radial_D8.0mm_H11.5mm_P3.50mm;
+EndCmp
+
+BeginCmp
+TimeStamp = d6c0f300-0c00-408e-b060-df8d3371c434
+Path = /982b6739-2345-4c23-b535-2d36979b365b
+Reference = J9;
+ValeurCmp = Barrel_Jack_Switch;
+IdModule  = Connector_BarrelJack:BarrelJack_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = ee1f385a-b789-4425-97fc-afd153c678e3
+Path = /8dc000a6-3440-45fa-825b-426c83af5a39
+Reference = J4;
+ValeurCmp = x axis enc;
+IdModule  = TerminalBlock_Phoenix:TerminalBlock_Phoenix_MPT-0,5-4-2.54_1x04_P2.54mm_Horizontal;
+EndCmp
+
+BeginCmp
+TimeStamp = f0a4c1cf-a303-4f30-b0fd-cedb42129c7e
+Path = /cebee4ac-6a99-45db-b205-a4cf058bded0
+Reference = D1;
+ValeurCmp = LED;
+IdModule  = LED_THT:LED_D5.0mm;
+EndCmp
+
+BeginCmp
+TimeStamp = 00000000-0000-0000-0000-00005a793e9f
+Path = /00000000-0000-0000-0000-000059ad464a
+Reference = J1;
+ValeurCmp = GPIO;
+IdModule  = Connector_PinSocket_2.54mm:PinSocket_2x20_P2.54mm_Vertical;
+EndCmp
+
+EndListe
