@@ -201,6 +201,29 @@ This is an electronic‑gearbox demo: turning each encoder drives its motor, and
 the potentiometer sets the gear ratio. It prints a live status line. Press
 **Ctrl+C** to stop. Use this to confirm wiring before running the full app.
 
+### 7.1 Simulator (no hardware at all)
+
+Runs complete threading, profile, sphere and cove jobs on the real screens with
+simulated motors and spindle. A scripted operator presses the buttons and turns
+the handwheels, then every job is checked (pitch, groove, depth, shape, feed)
+and reported as PASS/FAIL:
+
+```bash
+python sim_run.py                    # all jobs, live on screen
+python sim_run.py --job thread_m10   # one job: thread_m10 thread_unc profile sphere cove
+python sim_run.py --headless --fast  # no window, quicker
+```
+
+Reports and logs go to `logs/sim/`. To check a log from a real job on the
+lathe (start it with `LATHE_DEBUG_HAL=1`):
+
+```bash
+python sim_run.py --verify-log logs/lathe.log
+```
+
+Every plan and pass in the log is recomputed and checked; any FAIL line says
+what was expected and what the machine did.
+
 ---
 
 ## 8. Quick troubleshooting
