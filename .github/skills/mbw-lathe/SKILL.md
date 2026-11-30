@@ -37,7 +37,7 @@ core/
   spindle.py               # RPM from index pulse (interrupt-driven)
   feed_calculator.py       # Potentiometer → feed rate mapping (100ms poll)
   halfnut.py               # Z-axis auto-feed when half-nut engaged (10ms poll)
-
+   autocal.py               # Auto-calibration engine (Qt-free): trials, proposal, apply/persist, test moves
 hal/
   hardware_interface.py    # Abstract base class for all hardware ops
   rpi_interface.py         # pigpio backend (RPi 4)
@@ -60,7 +60,7 @@ ui/
     thread_screen.py       # Threading wizard UI
     profile_screen.py      # Profile/taper UI
     radius_screen.py       # Radius/sphere UI
-
+     autocal_screen.py      # Auto-calibration (dial-indicator guided) UI
 tests/                     # Unit tests (pytest, 55 tests)
 tests/simulation.py        # Hardware simulation for UI testing
 ```

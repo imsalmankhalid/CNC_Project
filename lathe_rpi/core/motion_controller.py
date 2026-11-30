@@ -128,8 +128,11 @@ class MotionController:
             t_start = self._hw.micros()
 
             if not self._state.estop and self._state.mode in (0, 3, 4):
-                self._process_z_handwheel()
-                self._process_x_handwheel()
+                if self._state.motion_hold:
+                    self._resync_encoders()
+                else:
+                    self._process_z_handwheel()
+                    self._process_x_handwheel()
 
             self._check_limits()
 
@@ -137,6 +140,13 @@ class MotionController:
             remaining = self.POLL_US - elapsed
             if remaining > 0:
                 time.sleep(remaining / 1_000_000)
+
+    def _resync_encoders(self) -> None:
+        """Follow the encoders without stepping, so nothing jumps when the hold ends."""
+        self._z_enc_old = self._hw.get_z_encoder()
+        self._x_enc_old = self._hw.get_x_encoder()
+        self._z_enc_buf = 0.0
+        self._x_enc_buf = 0.0
 
     def _pace_z_step(self) -> None:
         """Wait so Z jog steps follow a ramp (start slow, accelerate to max)."""

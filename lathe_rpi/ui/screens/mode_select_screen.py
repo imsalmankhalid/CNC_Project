@@ -17,7 +17,9 @@ from ui.theme import CLR_ACCENT, CLR_TEXT_DIM
 class ModeSelectScreen(QWidget):
     """Grid of large touch buttons to select an operating mode."""
 
-    mode_selected = pyqtSignal(int)   # emits mode index (0/1/3/4)
+    mode_selected = pyqtSignal(int)   # emits mode index (0/1/3/4); -1 = back; 90 = auto-calibration
+
+    AUTOCAL_ID = 90
 
     _MODES = [
         (0, "DRO\nHandwheel",    "◎"),
@@ -48,7 +50,7 @@ class ModeSelectScreen(QWidget):
         for idx, (mode_id, label, icon) in enumerate(self._MODES):
             btn = QPushButton(f"{icon}\n{label}")
             btn.setObjectName("mode_btn")
-            btn.setMinimumSize(160, 130)
+            btn.setMinimumSize(160, 110)
             btn.setStyleSheet(
                 "font-size: 18px; font-weight: bold; line-height: 1.4;"
             )
@@ -57,7 +59,13 @@ class ModeSelectScreen(QWidget):
 
         root.addLayout(grid)
 
+        cal_btn = QPushButton("AUTO CALIBRATION")
+        cal_btn.setObjectName("mode_btn")
+        cal_btn.setMinimumHeight(56)
+        cal_btn.clicked.connect(lambda: self.mode_selected.emit(self.AUTOCAL_ID))
+        root.addWidget(cal_btn)
+
         back_btn = QPushButton("← Back")
-        back_btn.setMinimumHeight(56)
+        back_btn.setMinimumHeight(52)
         back_btn.clicked.connect(lambda: self.mode_selected.emit(-1))  # -1 = cancel
         root.addWidget(back_btn)

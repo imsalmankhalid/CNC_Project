@@ -7,7 +7,7 @@
 
 ## Screen Overview
 
-The HMI has five screens accessible by touch:
+The HMI has six screens accessible by touch:
 
 ```
 ┌─────────────────────────────────────────────┐
@@ -16,6 +16,7 @@ The HMI has five screens accessible by touch:
 │  3. Thread Cutting Wizard                    │
 │  4. Profile / Taper Wizard                   │
 │  5. Radius / Sphere Wizard                   │
+│  6. Auto Calibration                         │
 └─────────────────────────────────────────────┘
 ```
 
@@ -134,6 +135,7 @@ This is the primary operating screen shown during normal handwheel use.
 | **⟨⟩ Thread Cutting** | Enters the threading wizard. Resets all threading parameters. |
 | **△ Profile / Taper** | Enters the profile/taper wizard. |
 | **◔ Radius / Sphere** | Enters the radius/arc turning wizard. |
+| **AUTO CALIBRATION** | Opens Screen 6 (see below). |
 | **← Back** | Returns to the main DRO screen without changing mode. |
 
 ---
@@ -230,6 +232,23 @@ X and Z positions update at 10 Hz throughout the wizard.
 | 8 | **Depth of cut** | ▼  ▲  ✓ OK | Set DOC per pass. |
 | Run | **Arc running…** | (automatic) | Machine interpolates arc automatically. Shows pass/total. |
 | Done | **Arc complete!** | ✕ EXIT | Tap EXIT to return to DRO screen. |
+
+---
+
+## Screen 6 — Auto Calibration
+
+Measures the machine against a **dial indicator** so the DRO equals the real slide travel and the handwheel moves the slide by the amount you expect.  Open it from **MODES ▶ → AUTO CALIBRATION**.  Logic: `core/autocal.py`; screen: `ui/screens/autocal_screen.py`.
+
+Pick **X AXIS** or **Z AXIS** (top), and **UNITS** mm/inch for everything you type.  Every number is entered with a slider, `−− − + ++` buttons (hold to repeat) or by tapping the value to type it on a keypad.  The screen refuses to start a move while E-STOP, a limit switch, the half-nut lever or the spindle is active; **STOP** aborts a move at once.  While it is open the handwheel jog ratio is forced to 1× (your slider values are restored on exit).
+
+| Page | What happens | What you enter | Result |
+|---|---|---|---|
+| **1 MOTOR** | **Take up slack** creeps the slide to remove screw play, you zero the dial, **Run move** sends an exact number of steps (distance and speed sliders). The screen shows what the DRO says. | The dial reading | Motor **steps per mm** of real travel, and the DRO error in % |
+| **2 HANDWHEEL** | **Start**, turn the handwheel (ideally 1 turn, back to a mark), **Done**. Encoder counts, motor steps and DRO are captured live. | Turns made, dial reading | Encoder **counts per turn**; DRO vs dial; warns if steps are lost while following |
+| **3 BACKLASH** | Out and back by the same step count. | The needle's leftover | Backlash in mm and steps (recorded) |
+| **4 REVIEW** | Proposed values are worked out from all trials of the chosen axis. Each row can be edited or set to SKIP. | — | **APPLY** (tap twice) makes them live and saves them to `autocal.json`; **REVERT TO START** undoes it |
+
+Tips: repeat each test in both directions (the review warns if they disagree by more than 3 %, or if repeated trials differ by more than 2 %), and run a MOTOR test again after APPLY — the DRO should now match the dial.  A change of more than 50 % is refused (usually a mm/inch mix-up).
 
 ---
 

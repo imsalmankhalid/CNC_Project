@@ -25,7 +25,9 @@ from ui.screens.mode_select_screen import ModeSelectScreen
 from ui.screens.thread_screen import ThreadScreen
 from ui.screens.profile_screen import ProfileScreen
 from ui.screens.radius_screen import RadiusScreen
+from ui.screens.autocal_screen import AutoCalScreen
 
+from core import autocal
 from core.state_manager import get_state
 from core.motion_controller import MotionController
 from core.spindle import SpindleMonitor
@@ -81,6 +83,7 @@ class MainWindow(QMainWindow):
     IDX_THREAD  = 2
     IDX_PROFILE = 3
     IDX_RADIUS  = 4
+    IDX_AUTOCAL = 5
 
     def __init__(self, hw=None) -> None:
         super().__init__()
@@ -94,6 +97,9 @@ class MainWindow(QMainWindow):
 
         # Hardware – accept injected interface (for testing/demo) or auto-detect
         self._hw = hw if hw is not None else _create_hardware()
+
+        # Calibration saved from the auto-calibration screen overrides config.py
+        autocal.load_and_apply()
 
         # Core services
         self._state    = get_state()
@@ -117,12 +123,14 @@ class MainWindow(QMainWindow):
         self._thread_screen  = ThreadScreen(self._thread_mode)
         self._profile_screen = ProfileScreen(self._profile_mode)
         self._radius_screen  = RadiusScreen(self._radius_mode)
+        self._autocal_screen = AutoCalScreen(self._hw)
 
         self._stack.addWidget(self._main_screen)     # 0
         self._stack.addWidget(self._mode_sel_screen) # 1
         self._stack.addWidget(self._thread_screen)   # 2
         self._stack.addWidget(self._profile_screen)  # 3
         self._stack.addWidget(self._radius_screen)   # 4
+        self._stack.addWidget(self._autocal_screen)  # 5
 
         # Wire navigation
         self._std_mode.register_mode_select_callback(self.show_mode_select)
@@ -133,6 +141,7 @@ class MainWindow(QMainWindow):
         self._thread_screen.exit_requested.connect(self._return_to_main)
         self._profile_screen.exit_requested.connect(self._return_to_main)
         self._radius_screen.exit_requested.connect(self._return_to_main)
+        self._autocal_screen.exit_requested.connect(self.show_mode_select)
 
         # Keyboard shortcuts (handy on a desktop / with a keyboard attached):
         #   Ctrl+Q  → quit the application
@@ -187,10 +196,13 @@ class MainWindow(QMainWindow):
         elif mode_id == 4:
             self._radius_mode.enter()
             self._stack.setCurrentIndex(self.IDX_RADIUS)
+        elif mode_id == self._mode_sel_screen.AUTOCAL_ID:
+            self._stack.setCurrentIndex(self.IDX_AUTOCAL)
 
     # ── Shutdown ──────────────────────────────────────────────────────────────
 
     def closeEvent(self, event) -> None:
+        self._autocal_screen.leave()
         self._hn_timer.stop()
         self._std_timer.stop()
         self._motion.stop()
