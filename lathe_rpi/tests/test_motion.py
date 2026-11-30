@@ -12,6 +12,13 @@ from core.motion_controller import MotionController
 from core.state_manager import get_state
 
 
+@pytest.fixture(autouse=True)
+def instant_follow(monkeypatch):
+    """Count/limit logic tests: send steps at once (smoothing is tested in test_jog_follower)."""
+    monkeypatch.setattr(cfg, "JOG_Z_SMOOTH_S", 0)
+    monkeypatch.setattr(cfg, "JOG_X_SMOOTH_S", 0)
+
+
 class TestZHandwheel:
     """Z-axis handwheel encoder → servo step conversion."""
 
@@ -297,21 +304,3 @@ class TestAntiDither:
             hw.simulate_z_encoder(-1)
             mc._process_z_handwheel()
         assert state.mtr_pos_z == pytest.approx(0, abs=cfg.Z_COUNT_ADJ_INV ** -1 * 2)
-
-
-class TestZJogPacing:
-    def test_z_steps_ramp_from_slow_and_never_exceed_max_rate(self, hw_state):
-        hw, state = hw_state
-        state.jog_ratio_z = 1.0
-        times = []
-        orig = hw.z_step
-        hw.z_step = lambda n: (times.append(time.perf_counter()), orig(n))[1]
-        mc = MotionController(hw)
-        mc._z_enc_old = 0
-        hw.simulate_z_encoder(2)          # ~100 steps from rest
-        mc._process_z_handwheel()
-        gaps = [b - a for a, b in zip(times, times[1:])]
-        assert len(times) > 50
-        assert gaps[0] >= 0.8 / cfg.JOG_Z_START_RATE_SPS      # starts slow
-        assert min(gaps) >= 0.7 / cfg.JOG_Z_MAX_RATE_SPS      # never above max
-        assert sum(gaps[:10]) > 2 * sum(gaps[-10:])           # speeds up

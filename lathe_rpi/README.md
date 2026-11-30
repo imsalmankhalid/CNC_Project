@@ -419,6 +419,8 @@ Passes follow the Arduino schedule:
 ### 7.6 Calibration (dial indicator)
 
 > **Step-by-step operator instructions with screenshots: [CALIBRATION_GUIDE.md](CALIBRATION_GUIDE.md).** Below is a summary.
+>
+> **Servo drive tuning:** for ClearPath auto-tune and RAS, and for matching X and Z, see [CLEARPATH_TUNING.md](CLEARPATH_TUNING.md).
 
 1. **MOTOR**
    - Mount the dial on the slide and choose the axis.
