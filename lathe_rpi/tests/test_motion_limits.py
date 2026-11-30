@@ -9,7 +9,8 @@ from core.motion_controller import MotionController
 @pytest.fixture
 def mc(hw_state, monkeypatch):
     hw, state = hw_state
-    monkeypatch.setattr(cfg, "JOG_Z_MAX_RATE_SPS", 0)        # no pacing delay in tests
+    monkeypatch.setattr(cfg, "JOG_Z_SMOOTH_S", 0)            # steps at once in these tests
+    monkeypatch.setattr(cfg, "JOG_X_SMOOTH_S", 0)
     m = MotionController(hw)
     m._resync_encoders()
     return m, hw, state
@@ -82,14 +83,3 @@ def test_jog_ratio_is_clamped(mc):
     st.jog_ratio_z, st.jog_ratio_x = 99.0, 0.1
     assert m._jog_ratio("z") == cfg.JOG_Z_RATIO_MAX
     assert m._jog_ratio("x") == cfg.JOG_RATIO_MIN
-
-
-def test_z_pacing_ramps_up(mc, monkeypatch):
-    m, _hw, _st = mc
-    monkeypatch.setattr(cfg, "JOG_Z_MAX_RATE_SPS", 20000)
-    m._z_rate, m._z_last_t = 0.0, 0.0
-    m._pace_z_step()
-    first = m._z_rate
-    for _ in range(20):
-        m._pace_z_step()
-    assert first == min(cfg.JOG_Z_START_RATE_SPS, 20000) and m._z_rate > first

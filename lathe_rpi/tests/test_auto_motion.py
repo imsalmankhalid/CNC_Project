@@ -30,8 +30,9 @@ def test_handwheel_ignored_and_not_replayed_during_auto_motion(hw_state):
     assert hw.z_steps_issued == 0, "rotation during auto motion must be discarded"
 
 
-def test_handwheel_follows_in_threading_mode_setup(hw_state):
+def test_handwheel_follows_in_threading_mode_setup(hw_state, monkeypatch):
     hw, state = hw_state
+    monkeypatch.setattr(cfg, "JOG_X_SMOOTH_S", 0)
     mc = MotionController(hw)
     state.mode = 1
     hw.simulate_x_encoder(cfg.X_ENC_CNT_PER_REV)

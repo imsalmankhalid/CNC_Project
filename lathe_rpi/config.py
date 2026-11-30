@@ -63,15 +63,20 @@ JOG_MIN_BACKLOG_COUNTS = 3.0
 # (Z needs it most: ~50 motor steps per count.  0 disables.)
 JOG_Z_REVERSAL_DEADBAND_COUNTS = 2.0
 JOG_X_REVERSAL_DEADBAND_COUNTS = 0.0
-# Jog step pacing (Z).  With the calibrated Z (~50 motor steps per encoder
-# count) an unpaced jog fires each count as a 25 kHz burst from standstill, which
-# makes the ClearPath buzz instead of move.  Steps are instead issued with a
-# ramp: start slow, accelerate up to the max rate, and restart slow after a pause.
-# Lower MAX/ACCEL if Z still buzzes; raise them for faster jogging.  0 = unpaced.
+# Smooth handwheel following (core/motion_controller.py).  Wheel counts are
+# turned into an even step stream by a critically damped filter with time
+# constant *_SMOOTH_S (bigger = smoother, more lag; the slide trails the wheel
+# by ~2x this), limited to *_MAX_RATE_SPS and *_ACCEL_SPS2.  Z needs ~50 steps
+# per count; unsmoothed, that is a burst-then-stop at the count rate that makes
+# the servo vibrate.  SMOOTH_S = 0 (or MAX_RATE = 0) sends counts immediately.
+JOG_Z_SMOOTH_S       = 0.025    # s
 JOG_Z_MAX_RATE_SPS   = 8000     # max jog step rate (steps/s)
-JOG_Z_START_RATE_SPS = 1000     # step rate when starting from rest
 JOG_Z_ACCEL_SPS2     = 40000    # acceleration (steps/s per second)
-JOG_PACE_RESTART_S   = 0.03     # idle longer than this -> ramp restarts from slow
+JOG_X_SMOOTH_S       = 0.008
+JOG_X_MAX_RATE_SPS   = 16000
+JOG_X_ACCEL_SPS2     = 200000
+# GIL hand-over interval while the motion thread runs (Python default 5 ms).
+MOTION_SWITCH_INTERVAL_S = 0.0005
 # Where operator settings (the jog slider values) are saved between runs.
 # Relative paths are relative to the project dir.
 USER_SETTINGS_FILE = "user_settings.json"
