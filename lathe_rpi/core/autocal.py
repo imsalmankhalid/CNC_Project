@@ -209,7 +209,36 @@ def load_and_apply() -> list[str]:
             continue
         _set_cfg(axis, p)
         applied.append(axis)
+    pot = _read().get("pot") or {}
+    try:
+        _check_pot(int(pot["lo"]), int(pot["hi"]))
+        cfg.POT_ADC_MIN, cfg.POT_ADC_MAX = int(pot["lo"]), int(pot["hi"])
+        applied.append("pot")
+    except (KeyError, TypeError, ValueError):
+        pass
     return applied
+
+
+POT_MIN_SPAN = 300     # a smaller knob range means a wiring or ADC problem
+
+
+def _check_pot(lo: int, hi: int) -> None:
+    if not (0 <= lo < hi <= 1023):
+        raise ValueError(f"knob range {lo}..{hi} must be inside 0..1023 with min < max")
+    if hi - lo < POT_MIN_SPAN:
+        raise ValueError(f"knob range {lo}..{hi} is too small (need {POT_MIN_SPAN}+); check the pot wiring")
+
+
+def save_pot_range(lo: int, hi: int) -> None:
+    """Feed knob ADC readings at the minimum and maximum feed: apply now and save."""
+    lo, hi = int(lo), int(hi)
+    _check_pot(lo, hi)
+    cfg.POT_ADC_MIN, cfg.POT_ADC_MAX = lo, hi
+    data = _read()
+    data.setdefault("version", 1)
+    data["pot"] = {"lo": lo, "hi": hi}
+    _write(data)
+    log.info(KV("calib.apply", pot_lo=lo, pot_hi=hi))
 
 
 def saved_backlash_mm(axis: str) -> Optional[float]:

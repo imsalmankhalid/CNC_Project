@@ -64,15 +64,16 @@ class FeedCalculator:
             time.sleep(self._POLL_INTERVAL_S)
 
     def _calc(self, pot: int) -> None:
-        """Map 0–1023 ADC reading to feedRateMin..feedRateMax mm/min."""
-        if pot < 18:
+        """Map the calibrated knob range (POT_ADC_MIN..MAX) to feedRateMin..feedRateMax mm/min."""
+        lo, hi = cfg.POT_ADC_MIN, cfg.POT_ADC_MAX
+        if pot < lo:
             feed_mm = cfg.FEED_RATE_MIN_MM
-        elif pot > 1007:
+        elif pot > hi:
             feed_mm = cfg.FEED_RATE_MAX_MM
         else:
-            span_adc  = 1007 - 18
+            span_adc  = hi - lo
             span_feed = cfg.FEED_RATE_MAX_MM - cfg.FEED_RATE_MIN_MM
-            feed_mm = cfg.FEED_RATE_MIN_MM + (pot - 18) / span_adc * span_feed
+            feed_mm = cfg.FEED_RATE_MIN_MM + (pot - lo) / span_adc * span_feed
 
         with self._state.atomic():
             self._state.feed_rate_mm = feed_mm

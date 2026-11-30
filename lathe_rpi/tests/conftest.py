@@ -62,7 +62,7 @@ def isolated_user_settings(tmp_path, monkeypatch):
 
 
 _CAL_KEYS = [f"{a}_{n}" for a in "XZ"
-             for n in ("STEPS_PER_MM_CAL", "ENC_CNT_PER_REV", "HANDWHEEL")]
+             for n in ("STEPS_PER_MM_CAL", "ENC_CNT_PER_REV", "HANDWHEEL")] + ["POT_ADC_MIN", "POT_ADC_MAX"]
 
 
 @pytest.fixture(autouse=True)
