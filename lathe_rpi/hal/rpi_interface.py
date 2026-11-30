@@ -141,6 +141,10 @@ class RpiInterface(HardwareInterface):
             self._pi.set_mode(pin, pigpio.INPUT)
             self._pi.set_pull_up_down(pin, pigpio.PUD_UP)
 
+        if getattr(cfg, "GPIO_ESTOP", None) is not None:
+            self._pi.set_mode(cfg.GPIO_ESTOP, pigpio.INPUT)
+            self._pi.set_pull_up_down(cfg.GPIO_ESTOP, pigpio.PUD_UP)
+
         # Spindle index (active-HIGH pulse)
         self._pi.set_mode(cfg.GPIO_SPINDLE, pigpio.INPUT)
         self._pi.set_pull_up_down(cfg.GPIO_SPINDLE, pigpio.PUD_DOWN)
@@ -278,6 +282,10 @@ class RpiInterface(HardwareInterface):
             closed = self._pi.read(pin) == 0     # pull-up: contact closed to GND reads 0
             return not closed if getattr(cfg, "LIMIT_NORMALLY_CLOSED", True) else closed
         return False
+
+    def read_estop_input(self) -> bool:
+        pin = getattr(cfg, "GPIO_ESTOP", None)
+        return pin is not None and bool(self._pi) and self._pi.read(pin) == 1   # NC open = HIGH
 
     # ── Timing helpers ───────────────────────────────────────────────────────
 

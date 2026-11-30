@@ -122,6 +122,7 @@ The HAT BOM with all reference designators is in `hat/hat.csv` on the `main` bra
 | Limit X (+) | 8 | 24 | in | pull-up, NC switch to GND | Fitted |
 | Limit X (−) | 11 | 23 | in | pull-up | Reserved |
 | Buttons 1 / 2 / 3 | 26 / 20 / 21 | 37 / 38 / 40 | in | pull-up, active low | Optional |
+| E-STOP sense | `GPIO_ESTOP` (suggested 18) | 12 | in | pull-up, NC contact to GND | Optional, off when `None`; open contact = E-STOP |
 | I²C SDA / SCL (ADS1015) | 2 / 3 | 3 / 5 | I²C | 3.3 V | `i2cdetect -y 1` should show 0x48 |
 
 > ⚠️ **Encoder pins:** the HAT connector notes put the Z encoder on GPIO 5/6 and X on 13/19. `config.py` (used on the machine) has **X = 5/6, Z = 13/19**. If a handwheel drives the wrong axis, swap the two encoder plugs or swap the four `GPIO_*_ENC_*` numbers in `config.py`.
@@ -155,7 +156,12 @@ flowchart LR
 
 ### 3.4 Switches and safety wiring
 
-- **E-STOP:** the NC contact must break the ClearPath ENABLE (or the 70 V supply) in hardware. The on-screen E-STOP is a software stop only and does not replace it.
+- **E-STOP:** there are three layers, and the first is the one that matters most:
+  1. **Hard-wired cut (required).** Use a latching mushroom switch with two NC contacts. Contact 1 is wired **in series with both ClearPath ENABLE lines**, between the HAT and the drives, or it drops a contactor on the 70 V supply. Pressing it disables the drives even if the Pi has crashed.
+  2. **Sense input (optional).** Contact 2 goes from `GPIO_ESTOP` to GND. When it opens, the software latches E-STOP, so the screen, the modes and the half-nut all stop. A broken wire also counts as E-STOP.
+  3. **Software drive cut.** An E-STOP from the screen or the switch makes the motion loop drop **both ENABLE outputs** within one 0.5 ms cycle, and it aborts any half-nut pulse train (`ESTOP_DISABLES_DRIVES`). The drives then dynamic-brake.
+  - **RESET:** release the switch, then tap RESET on the screen. A reset is refused while the switch is still open. The drives are re-enabled and the handwheels stay locked for `DRIVE_ENABLE_SETTLE_S` (0.5 s) while the drives come ready.
+  - If the slide was moving when E-STOP hit, it may coast a little while braking, so re-touch or re-zero before precise work.
 - **Limit switches:** NC switches to GND are fail-safe, because a broken wire reads as "limit hit". With `LIMIT_NORMALLY_CLOSED = True`, an open contact counts as hit. Set `LIMITS_ENABLED = False` only for bench tests without switches.
 - **Half-nut:** wired GPIO 4 → GND with the internal pull-up (`HALFNUT_ACTIVE_LOW = True`).
   - `HALFNUT_INVERT = True` means the switch is open when engaged.
@@ -273,7 +279,7 @@ The screen is built for 800×480 and gloved fingers. Text is white, values are c
 | SET STOP / CLR STOP | Set or clear the Z stop. |
 | MODES ▶ | Open the mode menu. |
 | EXIT | Close the program. |
-| E-STOP | Software stop; tap again to reset. |
+| E-STOP | Stops all motion and switches both servo drives off (ENABLE low). Tap again to reset. The screen also follows the physical E-STOP switch. |
 
 Inch or mm with a reversed wheel and a raised jog ratio:
 
@@ -539,6 +545,7 @@ Every thread, profile, radius and half-nut record is recomputed and compared, an
 | `profile.plan` / `profile.pass`, `radius.plan` / `radius.pass` | plan, each pass | levels, depth, radii, arc radius check, feed vs set |
 | `halfnut.feed` | end of each power feed | set and actual feed, distance, stop reason |
 | `safety.limit`, `safety.estop` | switch or E-STOP changes | all four switches, position, mode |
+| `safety.drives` | E-STOP switched the servo ENABLE off or back on | enabled, position |
 | `motion.fault` | an automatic move stopped | reason, position, E-STOP and limit state |
 | `settings.change` | Settings screen, wheel direction | key and value |
 | `system.error` | any uncaught exception, in any thread | thread, error, full traceback |
@@ -644,7 +651,7 @@ lathe_rpi/
 - **Threading:** internal threads are not implemented (unfinished in Arduino too); there is no extra "adjust depth" pass.
 - **Profile:** the finish allowance is radial only (no corner bisector offset); maximum 10 points (Arduino: 20).
 - **Radius:** no tangent face, shoulder or dumbbell extensions; the arc is fixed at 90° (ball) or 180° (cove).
-- **Safety:** the software E-STOP is not a substitute for the hard-wired ENABLE cut.
+- **Safety:** the screen E-STOP switches the drives off through the Pi's ENABLE outputs, but that still depends on the Pi running. The hard-wired ENABLE cut (§ 3.4) is still required.
 
 ---
 
