@@ -257,10 +257,16 @@ Work through this list with the **70 V supply off** until step 4.
 
 The screen is built for 800×480 and gloved fingers. Text is white, values are cyan, warnings are amber, and alarms are red. Screenshots below come from `python docs/make_screenshots.py`.
 
+**Start-up:** the **RLC LATHE-O-MATIC** splash (a product of RLC Consulting) shows while the hardware starts. Turn it off with `SPLASH_ENABLED = False`; `SPLASH_MIN_S` sets how long it stays at least.
+
+![Splash](docs/images/00_splash.png)
+
 **Help:** every screen has a round **?** button. It opens the matching section of this README or of [CALIBRATION_GUIDE.md](CALIBRATION_GUIDE.md), with its screenshots on the right (◀ ▶ to page through them).
 - The text is read from the manuals when you tap **?**, so the help always matches them.
 - On the calibration screen, the help follows the page you are on.
 - The topics are listed in `ui/help.py`. Keep the section headings named there when you edit the manuals; `tests/test_help.py` checks that they still exist.
+
+![Help](docs/images/04d_help.png)
 
 ### 6.1 Main DRO screen
 
@@ -300,6 +306,14 @@ Inch or mm with a reversed wheel and a raised jog ratio:
 **E-STOP:**
 
 ![E-STOP](docs/images/04_main_estop.png)
+
+**Feed or GO TO running:** the banner shows what is moving, the percentage done, the time left and a bar.
+
+![Feed progress](docs/images/04b_main_feed_progress.png)
+
+**GO TO** (see § 7.1, step 4):
+
+![GO TO](docs/images/04c_goto_dialog.png)
 
 ### 6.2 Mode menu
 
@@ -357,6 +371,10 @@ A refused entry shows its reason in red under the value, for example "Retract mu
 - Every number can be set with a slider, `−− − + ++` (hold to repeat), or by tapping it to type on a keypad.
 - Moves are refused while E-STOP, a limit, the half-nut lever or the spindle is active.
 - **STOP** aborts at once.
+
+**BACKUPS page:** every save, and every start-up, keeps a numbered copy of the calibration and settings. Pick a version to see what differs from now, then tap RESTORE.
+
+![Backups](docs/images/11_calibration_backups.png)
 
 ---
 

@@ -2,7 +2,7 @@
 Start-up splash
 ===============
 A drawn (no image file) splash shown while the hardware and screens start:
-the MbW Lathe name over a stylised chuck, workpiece and tool.
+the product name over a stylised chuck, workpiece and tool.
 """
 
 from __future__ import annotations
@@ -15,6 +15,10 @@ from PyQt5.QtWidgets import QApplication, QSplashScreen
 
 import config as cfg
 from ui.theme import CLR_ACCENT, CLR_BG, CLR_TEXT
+
+PRODUCT_NAME = "RLC LATHE-O-MATIC"
+PRODUCT_TAGLINE = "Smart Automatic Lathe Control"
+PRODUCT_MAKER = "a product of RLC Consulting"
 
 
 def make_pixmap(w: int = 800, h: int = 480) -> QPixmap:
@@ -54,16 +58,24 @@ def make_pixmap(w: int = 800, h: int = 480) -> QPixmap:
     p.drawLine(QPointF(w * 0.12, cy), QPointF(w * 0.86, cy))
 
     title = QFont("Segoe UI, Helvetica, Arial")
-    title.setPixelSize(int(h * 0.13))
+    title.setPixelSize(int(h * 0.11))
     title.setBold(True)
     p.setFont(title)
     p.setPen(accent)
-    p.drawText(QRectF(0, h * 0.62, w, h * 0.16), Qt.AlignCenter, "MbW LATHE")
+    p.drawText(QRectF(0, h * 0.62, w, h * 0.15), Qt.AlignCenter, PRODUCT_NAME)
     sub = QFont("Segoe UI, Helvetica, Arial")
     sub.setPixelSize(int(h * 0.045))
     p.setFont(sub)
     p.setPen(QColor(CLR_TEXT))
-    p.drawText(QRectF(0, h * 0.78, w, h * 0.07), Qt.AlignCenter, "Machine-by-Wire")
+    p.drawText(QRectF(0, h * 0.77, w, h * 0.07), Qt.AlignCenter, PRODUCT_TAGLINE)
+    maker = QFont("Segoe UI, Helvetica, Arial")
+    maker.setPixelSize(int(h * 0.034))
+    maker.setItalic(True)
+    p.setFont(maker)
+    grey = QColor(CLR_TEXT)
+    grey.setAlpha(150)
+    p.setPen(grey)
+    p.drawText(QRectF(0, h * 0.88, w, h * 0.07), Qt.AlignCenter, PRODUCT_MAKER)
     p.end()
     return pix
 

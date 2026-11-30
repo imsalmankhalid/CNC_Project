@@ -93,6 +93,24 @@ ms._on_estop()
 ms._refresh()
 shot("04_main_estop")
 ms._on_estop()
+st.mem_stop_z[0], st.cut_start_z = -9000, -24321
+st.job_text, st.job_frac, st.job_eta_s = "FEED \u2192 Z-STOP", 0.42, 83
+ms._refresh()
+shot("04b_main_feed_progress")
+st.job_text = ""
+ms._refresh()
+from ui.goto_dialog import GotoDialog
+dlg = GotoDialog(ms._mover, w)
+dlg.show()
+shot("04c_goto_dialog", dlg)
+dlg.close()
+from ui.help import HelpDialog
+hd = HelpDialog("main", ms)
+hd.show()
+shot("04d_help", hd)
+hd.close()
+from ui.splash import make_pixmap
+make_pixmap(cfg.DISPLAY_WIDTH, cfg.DISPLAY_HEIGHT).save(os.path.join(OUT, "00_splash.png"))
 ms._timer.start()
 
 # ── Mode select + calibration ─────────────────────────────────────────────────
@@ -105,6 +123,14 @@ settle()
 for i, name in enumerate(["motor", "handwheel", "backlash", "review", "machine"]):
     cal._show_page(i)
     shot(f"{6 + i:02d}_calibration_{name}")
+from core import autocal as _ac, settings_backup as _sb, settings_store as _ss
+_sb.snapshot("start-up")
+_ss.save_pref("THRD_AUTO_SPRING", 3)
+_ac.apply_params("z", _ac.AxisParams(650.0, cfg.Z_ENC_CNT_PER_REV, cfg.Z_HANDWHEEL))
+cal._show_page(5)
+cal._bk_list.setCurrentRow(2)
+shot("11_calibration_backups")
+_sb.restore(_sb.versions()[-1])
 
 # Calibration guide: the screen in the states the operator sees (docs/CALIBRATION_GUIDE.md)
 cal._set_axis("z")
