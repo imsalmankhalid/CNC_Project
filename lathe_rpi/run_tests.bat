@@ -21,4 +21,6 @@ set "RC=%ERRORLEVEL%"
 
 echo.
 if "%RC%"=="0" (echo ALL TESTS PASSED) else (echo TESTS FAILED - exit code %RC%)
+echo Report: %CD%\logs\test_report.html
+if not "%RC%"=="0" if exist "logs\test_report.html" start "" "logs\test_report.html"
 exit /b %RC%

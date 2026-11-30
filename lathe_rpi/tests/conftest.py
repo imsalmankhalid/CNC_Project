@@ -18,6 +18,11 @@ import config as cfg
 from hal.mock_interface import MockInterface
 from core.state_manager import reset_state
 from log_setup import parse_kv, setup_logging
+# HTML report (logs/test_report.html): the hooks live in tests/html_report.py.
+from tests.html_report import (  # noqa: F401
+    pytest_addoption, pytest_configure, pytest_runtest_logreport, pytest_sessionstart,
+    pytest_terminal_summary,
+)
 
 # setup_logging() replaces root handlers; run it before pytest's capture handlers exist.
 setup_logging()

@@ -23,7 +23,7 @@ import config as cfg
 from core.state_manager import get_state, reset_state
 from sim.jobs import JOBS, Operator, ScriptError, Wait, script_for
 from sim.recorder import RecordingSim, TraceCapture
-from sim.verify import JobReport, format_report, report_json, verify_job
+from sim.verify import JobReport, format_report, report_html, report_json, verify_job
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(HERE, "logs", "sim")
@@ -212,7 +212,10 @@ class SimRunner:
                 fh.write(text + "\n")
             with open(base + ".json", "w", encoding="utf-8") as fh:
                 fh.write(report_json(self.reports))
+            with open(base + ".html", "w", encoding="utf-8") as fh:
+                fh.write(report_html(self.reports, {r.name: f"{self._stamp}_{r.name}.log" for r in self.reports}))
             self.report_path = base + ".txt"
+            self.report_html_path = base + ".html"
         if self.console:
             self.console.show_report(self.reports, text)
 

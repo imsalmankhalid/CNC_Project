@@ -76,6 +76,8 @@ def main(argv=None) -> int:
     print(format_report(reports))
     if getattr(runner, "report_path", None):
         print(f"\nreport: {runner.report_path}")
+    if getattr(runner, "report_html_path", None):
+        print(f"HTML report: {runner.report_html_path}")
     return 0 if reports and all(r.ok for r in reports) else 1
 
 

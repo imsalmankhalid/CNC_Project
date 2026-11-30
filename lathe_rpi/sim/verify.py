@@ -590,3 +590,49 @@ def format_report(reports: list[JobReport]) -> str:
 
 def report_json(reports: list[JobReport]) -> str:
     return json.dumps([{**asdict(r), "ok": r.ok} for r in reports], indent=2, default=str)
+
+
+def report_html(reports: list[JobReport], logs: Optional[dict] = None) -> str:
+    """Self-contained HTML: verdict, failed checks first (linked to their job), every job's
+    checks with expected / measured, and a link to each job's log."""
+    import html as _h
+    e = _h.escape
+    logs = logs or {}
+    ok = bool(reports) and all(r.ok for r in reports)
+    bad = [(r, c) for r in reports for c in r.checks if not c.ok]
+    errs = [r for r in reports if r.error]
+    css = ("body{font:14px Segoe UI,Arial;margin:0;background:#111;color:#eee}header{padding:16px 24px;"
+           "background:%s}h1{margin:0}h2{color:#4fc3f7;margin:20px 24px 6px}table{border-collapse:collapse;"
+           "margin:0 24px;width:calc(100%% - 48px)}td,th{padding:4px 8px;border-bottom:1px solid #2a2a2a;"
+           "text-align:left}a{color:#4fc3f7}.p{color:#3ddc84;font-weight:700}.f{color:#ff5252;font-weight:700}"
+           "tr.fail{background:#2a1214}.facts{margin:0 24px;color:#bbb}code{color:#ffd54f}") % (
+        "#0f3d24" if ok else "#4a1015")
+    out = [f"<!doctype html><html><head><meta charset='utf-8'><title>Simulator {'PASS' if ok else 'FAIL'}"
+           f"</title><style>{css}</style></head><body><header><h1>"
+           f"{'ALL JOBS PASSED' if ok else f'{len(bad)} CHECK(S) FAILED, {len(errs)} JOB ERROR(S)'}</h1>"
+           f"{sum(r.ok for r in reports)}/{len(reports)} jobs, "
+           f"{sum(c.ok for r in reports for c in r.checks)}/{sum(len(r.checks) for r in reports)} checks"
+           "</header>"]
+    if bad or errs:
+        out.append("<h2>Failures</h2><table><tr><th>Job</th><th>Check</th><th>Expected</th><th>Measured</th></tr>")
+        for r in errs:
+            out.append(f"<tr class='fail'><td><a href='#{e(r.name)}'>{e(r.title)}</a></td><td>job error</td>"
+                       f"<td></td><td>{e(r.error)}</td></tr>")
+        for r, c in bad:
+            out.append(f"<tr class='fail'><td><a href='#{e(r.name)}'>{e(r.title)}</a></td><td>{e(c.name)}</td>"
+                       f"<td>{e(c.expected)}</td><td>{e(c.measured)}</td></tr>")
+        out.append("</table>")
+    for r in reports:
+        log_link = f" &middot; <a href='{e(logs[r.name])}'>job log</a>" if r.name in logs else ""
+        out.append(f"<h2 id='{e(r.name)}'><span class='{'p' if r.ok else 'f'}'>{'PASS' if r.ok else 'FAIL'}</span> "
+                   f"{e(r.title)}</h2><div class='facts'>{r.seconds:.1f} s &middot; "
+                   + " &middot; ".join(f"{e(str(k))}={e(str(v))}" for k, v in r.facts.items()) + log_link
+                   + (f"<br><span class='f'>ERROR: {e(r.error)}</span>" if r.error else "") + "</div>")
+        out.append("<table><tr><th></th><th>Group</th><th>Check</th><th>Expected</th><th>Measured</th></tr>")
+        for c in sorted(r.checks, key=lambda c: c.ok):
+            out.append(f"<tr class='{'' if c.ok else 'fail'}'><td class='{'p' if c.ok else 'f'}'>"
+                       f"{'PASS' if c.ok else 'FAIL'}</td><td>{e(c.group)}</td><td>{e(c.name)}</td>"
+                       f"<td>{e(c.expected)}</td><td><code>{e(c.measured)}</code></td></tr>")
+        out.append("</table>")
+    out.append("</body></html>")
+    return "".join(out)

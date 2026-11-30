@@ -560,6 +560,15 @@ There are about 410 tests and they cover **96%** of the application code. They i
 
 Coverage report: `python -m pytest tests --ignore=tests/test_ui_visual.py --cov=core --cov=hal --cov=modes --cov=sim --cov=ui --cov=log_setup --cov=sim_run --cov-report=term-missing` (needs `pip install pytest-cov`).
 
+**HTML report.** Every run writes `logs/test_report.html` (no extra packages; turn it off with `--no-html-report`, or change the path with `--html-report=FILE`). `run_tests.bat` opens it automatically when a test fails. The page shows:
+
+- a red or green banner with pass/fail/error/skip tiles; click a tile to filter the list
+- a **Failures** table listing each failed test, its reason (the assertion message and the failing source line) and its file:line; the file:line link opens the file in VS Code
+- one section per test file, opened automatically when that file has failures, with the full traceback and any captured output/log
+- the 10 slowest tests
+
+The simulator writes a matching `logs/sim/<stamp>_report.html`. It lists failed checks first, each with its expected and measured value, and links to the job's log.
+
 Timing tests allow 25 ms of desktop scheduler stalls; on a heavily loaded PC some can fail occasionally, so re-run them. `tests/test_ui_visual.py` crashes Python 3.14 + PyQt5 on Windows; skip it there.
 
 ---
