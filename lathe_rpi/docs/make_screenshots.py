@@ -18,7 +18,7 @@ import config as cfg
 
 TMP = tempfile.mkdtemp(prefix="mbw_shots_")
 cfg.FULLSCREEN = False
-cfg.LIMIT_SOUND = False
+os.environ["LATHE_MUTE"] = "1"     # silent, but the Settings shot shows the real defaults
 cfg.USER_SETTINGS_FILE = os.path.join(TMP, "user_settings.json")
 cfg.AUTOCAL_FILE = os.path.join(TMP, "autocal.json")
 

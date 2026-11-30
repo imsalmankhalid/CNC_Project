@@ -33,6 +33,7 @@ import config as cfg
 from core.settings_store import load_invert, load_jog_ratio, save_invert, save_jog_ratio
 from core.state_manager import get_state
 from log_setup import KV
+from ui import sounds
 from ui.jog_slider import JogSlider
 
 if TYPE_CHECKING:
@@ -576,33 +577,13 @@ class MainScreen(QWidget):
         """Play the limit alarm WAV (best-effort; falls back to a system beep)."""
         import time
         self._last_alarm_sound = time.monotonic()
-        try:
-            import config as cfg
-            if not getattr(cfg, "LIMIT_SOUND", True):
-                return
-        except Exception:
-            cfg = None
-
-        wav = self._resolve_alarm_wav(cfg)
-        if wav and self._spawn_wav_player(wav):
-            return
-        # Last-resort fallback.
-        try:
-            QApplication.beep()
-        except Exception:
-            pass
+        sounds.play("limit")
 
     def _maybe_repeat_alarm_sound(self) -> None:
         """Replay the alarm periodically while a limit remains hit."""
         import time
-        try:
-            import config as cfg
-            if not getattr(cfg, "LIMIT_SOUND", True):
-                return
-            period = float(getattr(cfg, "LIMIT_SOUND_REPEAT_S", 0) or 0)
-        except Exception:
-            return
-        if period <= 0:
+        period = float(getattr(cfg, "LIMIT_SOUND_REPEAT_S", 0) or 0)
+        if not sounds.enabled("limit") or period <= 0:
             return
         last = getattr(self, "_last_alarm_sound", 0.0)
         if time.monotonic() - last >= period:
@@ -610,50 +591,11 @@ class MainScreen(QWidget):
 
     @staticmethod
     def _resolve_alarm_wav(cfg) -> str | None:
-        import os
-        rel = getattr(cfg, "LIMIT_SOUND_FILE", "assets/sounds/limit_alarm.wav") if cfg else \
-            "assets/sounds/limit_alarm.wav"
-        if os.path.isabs(rel):
-            return rel if os.path.isfile(rel) else None
-        # Project dir = two levels up from this file (ui/screens/ -> lathe_rpi/).
-        base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        path = os.path.join(base, rel)
-        if os.path.isfile(path):
-            return path
-        # Fallback: try 995.wav in the project root
-        fallback = "/home/cnc/CNC_Project/lathe_rpi/995.wav"
-        return fallback if os.path.isfile(fallback) else None
+        return sounds.resolve_wav(getattr(cfg, "LIMIT_SOUND_FILE", "assets/sounds/limit_alarm.wav"))
 
     @staticmethod
     def _spawn_wav_player(wav: str) -> bool:
-        """Start a non-blocking WAV playback via aplay or ffplay. Returns True on success."""
-        import shutil
-        import subprocess
-        import time
-        if not shutil.which("aplay"):
-            return False
-        # Try both HDMI ports plus the ALSA default, since only one HDMI
-        # output may actually have a display/speaker attached.
-        devices = (
-            "hdmi:CARD=vc4hdmi1,DEV=0",
-            "hdmi:CARD=vc4hdmi0,DEV=0",
-            "default",
-        )
-        for device in devices:
-            try:
-                proc = subprocess.Popen(
-                    ["aplay", "-D", device, "-q", wav],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-            except Exception:
-                continue
-            # aplay fails fast (open error) if the device is unusable;
-            # give it a moment then check it's still alive/succeeded.
-            time.sleep(0.1)
-            if proc.poll() is None or proc.returncode == 0:
-                return True
-        return False
+        return sounds.spawn_wav_player(wav)
 
     @staticmethod
     def _update_limit(lbl: QLabel, triggered: bool, name: str) -> None:

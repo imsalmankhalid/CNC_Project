@@ -31,6 +31,7 @@ from PyQt5.QtWidgets import (
 import config as cfg
 from core.state_manager import get_state
 from log_setup import KV
+from ui import sounds
 from ui.theme import CLR_ACCENT, CLR_AMBER, CLR_BORDER, CLR_GREEN, CLR_RED, CLR_TEXT
 
 log = logging.getLogger("ui.wizard")
@@ -314,6 +315,7 @@ class WizardScreen(QWidget):
         if prog is not None:
             self._bar.setRange(0, max(1, prog[1]))
             self._bar.setValue(prog[0])
+        self._cue(kind, prog)
 
         # Main button: hidden while running and when the wizard is over.
         self._btn_ok.setVisible(kind not in ("run", "done", "stop"))
@@ -323,6 +325,15 @@ class WizardScreen(QWidget):
         self._refresh_summary()
         if self._view is not None:
             self._lower.setCurrentIndex(1 if step in self.VIEW_STEPS else 0)
+
+    def _cue(self, kind: str, prog: Optional[tuple[int, int]]) -> None:
+        """Beep when a pass completes and when the job is done."""
+        last_kind, last_pass = getattr(self, "_cue_state", (kind, None))
+        if kind == "done" and last_kind != "done":
+            sounds.play("job_done")
+        elif prog is not None and last_pass is not None and prog[0] > last_pass:
+            sounds.play("pass_done")
+        self._cue_state = (kind, prog[0] if prog is not None else last_pass if kind == "run" else None)
 
     def _refresh_summary(self) -> None:
         rows = self.summary()

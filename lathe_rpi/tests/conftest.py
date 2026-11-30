@@ -66,6 +66,12 @@ def isolated_user_settings(tmp_path, monkeypatch):
     monkeypatch.setattr(cfg, "USER_SETTINGS_FILE", str(tmp_path / "user_settings.json"))
 
 
+@pytest.fixture(autouse=True)
+def quiet_event_beeps(monkeypatch):
+    """No pass/job beeps while testing (tests/test_sounds.py turns them on)."""
+    monkeypatch.setattr(cfg, "SOUND_EVENTS", False)
+
+
 _CAL_KEYS = [f"{a}_{n}" for a in "XZ"
              for n in ("STEPS_PER_MM_CAL", "ENC_CNT_PER_REV", "HANDWHEEL")] + ["POT_ADC_MIN", "POT_ADC_MAX"]
 

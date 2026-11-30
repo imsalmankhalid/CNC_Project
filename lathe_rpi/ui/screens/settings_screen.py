@@ -49,8 +49,9 @@ class SettingsScreen(QWidget):
         grid.setVerticalSpacing(6)
         self._toggle_row(grid, 0, "Start-up units", "DEFAULT_UNIT_MM", ("INCH", "MM"))
         self._toggle_row(grid, 1, "Limit alarm sound", "LIMIT_SOUND", ("OFF", "ON"))
-        self._step_row(grid, 2, "Thread spring passes", "THRD_AUTO_SPRING", 1)
-        self._step_row(grid, 3, "C391 gauge offset (mm)", "THRD_C391", 0.01)
+        self._toggle_row(grid, 2, "Pass / job beeps", "SOUND_EVENTS", ("OFF", "ON"))
+        self._step_row(grid, 3, "Thread spring passes", "THRD_AUTO_SPRING", 1)
+        self._step_row(grid, 4, "C391 gauge offset (mm)", "THRD_C391", 0.01)
         pl.addLayout(grid)
         pl.addWidget(_label("Units apply at the next start; the others apply now. "
                             "Jog ratio and handwheel direction are set on the DRO screen.", 12))

@@ -246,6 +246,9 @@ LIMIT_SOUND      = True
 LIMIT_SOUND_FILE = "assets/sounds/995.wav"
 # While a limit stays hit, replay the alarm this often (seconds); 0 = play once.
 LIMIT_SOUND_REPEAT_S = 2.0
+# Short beeps when a pass ends, a job finishes and a GO TO / feed reaches its target
+# (ui/sounds.py; WAVs are generated into assets/sounds/).  LATHE_MUTE=1 silences all.
+SOUND_EVENTS = True
 
 # ADC (MCP3208 via SPI  –  or ADS1015/ADS1115 via I2C)
 # The validated hardware (test/enc_drive_motor.py) uses an ADS1015 on A0.

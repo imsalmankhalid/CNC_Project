@@ -78,6 +78,7 @@ def save_jog_ratio(axis: str, ratio: float) -> None:
 PREFS = {
     "DEFAULT_UNIT_MM": (bool, None, None),
     "LIMIT_SOUND": (bool, None, None),
+    "SOUND_EVENTS": (bool, None, None),
     "THRD_AUTO_SPRING": (int, 0, 4),
     "THRD_C391": (float, 5.0, 30.0),
 }

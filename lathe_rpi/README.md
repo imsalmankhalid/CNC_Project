@@ -306,7 +306,8 @@ Six tiles, each with a one-line description: DRO, Thread Cutting, Profile/Taper,
 | Setting | Effect | Saved in |
 |---|---|---|
 | Start-up units | Inch or mm at the next start | `user_settings.json` |
-| Limit alarm sound | On / off (the red screen always shows) | same |
+| Limit alarm sound | On / off (default **on**; the red screen always shows) | same |
+| Pass / job beeps | Short beeps when a pass ends, a job is done, or a GO TO / feed reaches its target (default on) | same |
 | Thread spring passes | 0–4 full-depth clean-up passes for the next thread job | same |
 | C391 gauge offset | Distance from the C391 gauge to the threading tip line (mm) | same |
 
