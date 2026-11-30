@@ -45,6 +45,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Optional
 
 import config as cfg
+from log_setup import KV
 
 log = logging.getLogger("core.autocal")
 
@@ -165,6 +166,7 @@ def _set_cfg(axis: str, p: AxisParams) -> None:
     setattr(cfg, f"{k}_ENC_CNT_PER_REV", p.enc_per_rev)
     setattr(cfg, f"{k}_HANDWHEEL", p.handwheel_mm)
     cfg.recompute_derived()
+    log.info(KV("calib.apply", axis=axis, z_steps_mm=cfg.Z_STEPS_PER_MM, x_steps_mm=cfg.X_STEPS_PER_MM))
 
 
 def apply_params(axis: str, p: AxisParams, *, persist: bool = True,

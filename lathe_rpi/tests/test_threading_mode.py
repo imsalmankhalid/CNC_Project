@@ -71,9 +71,9 @@ class TestThreadingModeStateMachine:
 
     def test_all_thread_table_entries_have_valid_pitch(self, hw_state):
         for entry in THREAD_TABLE:
-            name, pitch_mm, od_mm, tol_mm = entry
+            name, pitch_mm, od_mm, tol_mm, pitch_dia_mm = entry
             assert pitch_mm > 0, f"Thread {name} has invalid pitch"
-            assert od_mm > 0
+            assert od_mm > pitch_dia_mm > 0
 
     def test_thread_param_calc_gives_valid_rpm(self, hw_state):
         hw, state = hw_state

@@ -31,6 +31,36 @@ _FMT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 _DATEFMT = "%H:%M:%S"
 
 
+def _fmt(v) -> str:
+    if isinstance(v, float):
+        return f"{v:.6g}"
+    if isinstance(v, (list, tuple)):
+        return "[" + ",".join(_fmt(x) for x in v) + "]"
+    return str(v).replace(" ", "_")
+
+
+class KV:
+    """Trace record ``event k=v k=v``, formatted only if the log level emits it.
+
+    Use: ``log.debug(KV("thread.pass", n=3, infeed=-110))``.  One record per
+    plan / pass / fault keeps logs small enough to hand to an agent.
+    """
+
+    __slots__ = ("event", "fields")
+
+    def __init__(self, event: str, **fields) -> None:
+        self.event, self.fields = event, fields
+
+    def __str__(self) -> str:
+        return " ".join([self.event] + [f"{k}={_fmt(v)}" for k, v in self.fields.items()])
+
+
+def parse_kv(line: str) -> tuple[str, dict]:
+    """Inverse of KV for a log line or message: (event, {key: str_value})."""
+    event, *pairs = line.rsplit(": ", 1)[-1].split() or [""]
+    return event, dict(p.split("=", 1) for p in pairs if "=" in p)
+
+
 def debug_forced() -> bool:
     """Return True when debug logging should be forced on."""
     if os.environ.get("LATHE_DEBUG_HAL", "").strip() in ("1", "true", "True"):
@@ -98,4 +128,30 @@ def setup_logging(force: bool = False) -> str | None:
         getattr(cfg, "LOG_TO_CONSOLE", True),
         log_path or "off",
     )
+    # Every log starts with the scale in use, so traces in counts can be read in mm.
+    logging.getLogger("log_setup").info(KV(
+        "machine.geometry", z_steps_mm=cfg.Z_STEPS_PER_MM, x_steps_mm=cfg.X_STEPS_PER_MM,
+        z_cal=cfg.Z_STEPS_PER_MM_CAL, x_cal=cfg.X_STEPS_PER_MM_CAL, max_step_hz=cfg.MAX_STEP_RATE_HZ))
     return log_path
+
+
+TRACE_PREFIXES = ("machine.", "calib.", "motion.", "profile.", "radius.", "thread.", "halfnut.")
+
+
+def iter_traces(lines, prefix: str = ""):
+    """Yield {time, event, **fields} for each trace line in a log (other lines skipped)."""
+    for line in lines:
+        event, fields = parse_kv(line)
+        if event.startswith(TRACE_PREFIXES) and event.startswith(prefix):
+            yield {"time": line[:8], "event": event, **fields}
+
+
+if __name__ == "__main__":
+    # python log_setup.py [logfile] [event-prefix]  ->  one JSON object per trace record
+    import json
+    import sys
+
+    path = sys.argv[1] if len(sys.argv) > 1 else _resolve_log_path(getattr(cfg, "LOG_FILE", "logs/lathe.log"))
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for rec in iter_traces(f, sys.argv[2] if len(sys.argv) > 2 else ""):
+            print(json.dumps(rec))

@@ -11,10 +11,16 @@ import os
 # Ensure the project root is on sys.path so tests can import modules directly
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import logging
+
 import pytest
 import config as cfg
 from hal.mock_interface import MockInterface
 from core.state_manager import reset_state
+from log_setup import parse_kv, setup_logging
+
+# setup_logging() replaces root handlers; run it before pytest's capture handlers exist.
+setup_logging()
 
 
 @pytest.fixture
@@ -35,6 +41,18 @@ def state():
 def hw_state(hw, state):
     """Convenience fixture returning (hw, state) together."""
     return hw, state
+
+
+@pytest.fixture
+def trace(caplog):
+    """trace("thread.pass") -> list of {key: str} for each KV debug record of that event."""
+    caplog.set_level(logging.DEBUG)
+
+    def records(event):
+        parsed = (parse_kv(r.getMessage()) for r in caplog.records)
+        return [kv for ev, kv in parsed if ev == event]
+
+    return records
 
 
 @pytest.fixture(autouse=True)

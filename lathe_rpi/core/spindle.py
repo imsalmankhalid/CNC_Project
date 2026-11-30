@@ -81,6 +81,9 @@ class SpindleMonitor:
             self._index_time_old = self._index_time_new
             self._index_time_new = now_us
             self._update_rpm()
+        # Threading mode synchronises Z to this timestamp.
+        self._state.spindle_prev_index_us = self._index_time_old
+        self._state.spindle_index_time_us = now_us
 
         # Notify threading-mode listener
         for cb in self._listeners:
