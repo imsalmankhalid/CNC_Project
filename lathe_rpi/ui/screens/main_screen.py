@@ -36,6 +36,7 @@ from core.state_manager import get_state
 from log_setup import KV
 from modes.base_mode import BaseMode
 from ui import sounds
+from ui.help import help_button
 from ui.jog_slider import JogSlider
 
 if TYPE_CHECKING:
@@ -113,7 +114,12 @@ class MainScreen(QWidget):
         self._alarm_banner.setObjectName("alarm_banner_ok")
         self._alarm_banner.setAlignment(Qt.AlignCenter)
         self._alarm_banner.setFixedHeight(58)
-        right.addWidget(self._alarm_banner, stretch=0)
+        banner_row = QHBoxLayout()
+        banner_row.setSpacing(6)
+        banner_row.addWidget(self._alarm_banner, 1)
+        self._help_btn = help_button("main", w=44, h=54)
+        banner_row.addWidget(self._help_btn)
+        right.addLayout(banner_row, stretch=0)
         self._job_bar = QProgressBar()
         self._job_bar.setObjectName("job_bar")
         self._job_bar.setTextVisible(False)

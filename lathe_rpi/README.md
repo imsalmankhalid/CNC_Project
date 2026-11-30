@@ -255,6 +255,11 @@ Work through this list with the **70 V supply off** until step 4.
 
 The screen is built for 800×480 and gloved fingers. Text is white, values are cyan, warnings are amber, and alarms are red. Screenshots below come from `python docs/make_screenshots.py`.
 
+**Help:** every screen has a round **?** button. It opens the matching section of this README or of [CALIBRATION_GUIDE.md](CALIBRATION_GUIDE.md), with its screenshots on the right (◀ ▶ to page through them).
+- The text is read from the manuals when you tap **?**, so the help always matches them.
+- On the calibration screen, the help follows the page you are on.
+- The topics are listed in `ui/help.py`. Keep the section headings named there when you edit the manuals; `tests/test_help.py` checks that they still exist.
+
 ### 6.1 Main DRO screen
 
 ![Main DRO](docs/images/01_main_dro.png)

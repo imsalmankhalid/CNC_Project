@@ -32,6 +32,7 @@ import config as cfg
 from core.state_manager import get_state
 from log_setup import KV
 from ui import sounds
+from ui.help import help_button
 from ui.theme import CLR_ACCENT, CLR_AMBER, CLR_BORDER, CLR_GREEN, CLR_RED, CLR_TEXT
 
 log = logging.getLogger("ui.wizard")
@@ -133,6 +134,7 @@ class WizardScreen(QWidget):
     _step_signal = pyqtSignal(int)      # modes notify from motion threads; Qt queues to the GUI thread
 
     TITLE = ""
+    HELP_TOPIC = "main"
     PHASES: list[tuple[str, tuple[int, ...]]] = []
     STEPS: dict[int, StepSpec] = {}
     VIEW_STEPS: frozenset[int] = frozenset()      # steps where the lower area shows the work view
@@ -190,6 +192,8 @@ class WizardScreen(QWidget):
             lbl.setObjectName("wizard_dro")
             head.addWidget(lbl)
         head.itemAt(head.count() - 1).widget().setContentsMargins(14, 0, 0, 0)
+        head.addSpacing(8)
+        head.addWidget(help_button(self.HELP_TOPIC))
         root.addLayout(head)
 
         self._track = StepTrack([name for name, _ in self.PHASES])

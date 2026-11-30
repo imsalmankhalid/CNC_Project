@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
-    QGridLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+    QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
+from ui.help import help_button
 from ui.theme import CLR_ACCENT, CLR_TEXT
 
 
@@ -63,7 +64,11 @@ class ModeSelectScreen(QWidget):
         title = QLabel("Select Operating Mode")
         title.setAlignment(Qt.AlignCenter)
         title.setStyleSheet(f"color: {CLR_ACCENT}; font-size: 22px; font-weight: bold;")
-        root.addWidget(title)
+        head = QHBoxLayout()
+        head.addSpacing(44)
+        head.addWidget(title, 1)
+        head.addWidget(help_button("modes"))
+        root.addLayout(head)
 
         grid = QGridLayout()
         grid.setSpacing(10)

@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 class ThreadScreen(WizardScreen):
     TITLE = "\u27e8\u27e9  Thread Cutting"
+    HELP_TOPIC = "thread"
 
     PHASES = [
         ("Setup", (0, 2, 4, 6)),

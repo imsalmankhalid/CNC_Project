@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 
 class ProfileScreen(WizardScreen):
     TITLE = "\u25b3  Profile / Taper"
+    HELP_TOPIC = "profile"
 
     PHASES = [
         ("Touch-off", (0, 4)),

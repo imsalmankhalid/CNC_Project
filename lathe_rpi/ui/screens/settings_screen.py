@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBox
 
 import config as cfg
 from core import settings_store
+from ui.help import help_button
 from ui.screens.autocal_screen import _button, _card, _label
 from ui.theme import CLR_ACCENT, CLR_TEXT
 
@@ -40,7 +41,10 @@ class SettingsScreen(QWidget):
         root.setSpacing(6)
         title = QLabel("SETTINGS & MACHINE INFO")
         title.setStyleSheet(f"color: {CLR_ACCENT}; font-size: 20px; font-weight: bold;")
-        root.addWidget(title)
+        head = QHBoxLayout()
+        head.addWidget(title, 1)
+        head.addWidget(help_button("settings"))
+        root.addLayout(head)
 
         body = QHBoxLayout()
         body.setSpacing(8)

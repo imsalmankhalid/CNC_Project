@@ -363,6 +363,11 @@ class AutoCalScreen(QWidget):
 
     # ── UI construction ───────────────────────────────────────────────────────
 
+    HELP_TOPICS = ("cal_motor", "cal_handwheel", "cal_backlash", "cal_review", "cal_machine")
+
+    def help_topic(self) -> str:
+        return self.HELP_TOPICS[min(self._pages.currentIndex(), len(self.HELP_TOPICS) - 1)]
+
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(8, 6, 8, 6)
@@ -392,6 +397,8 @@ class AutoCalScreen(QWidget):
         self._dro_lbl = QLabel("")
         self._dro_lbl.setStyleSheet(f"color: {CLR_ACCENT}; font-family: Consolas, monospace; font-size: 15px; font-weight: bold;")
         head.addWidget(self._dro_lbl)
+        from ui.help import help_button
+        head.addWidget(help_button(self.help_topic, w=40, h=40))
         root.addLayout(head)
 
         # Page tabs

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 class RadiusScreen(WizardScreen):
     TITLE = "\u25d4  Radius / Sphere"
+    HELP_TOPIC = "radius"
 
     PHASES = [
         ("Setup", (0, 2, 4)),
