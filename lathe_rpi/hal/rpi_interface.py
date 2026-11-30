@@ -275,7 +275,8 @@ class RpiInterface(HardwareInterface):
     def read_limit_switch(self, axis: str, direction: str) -> bool:
         pin = self._LIMIT_PINS.get((axis, direction))
         if pin and self._pi:
-            return self._pi.read(pin) == 1  # active-LOW = triggered
+            closed = self._pi.read(pin) == 0     # pull-up: contact closed to GND reads 0
+            return not closed if getattr(cfg, "LIMIT_NORMALLY_CLOSED", True) else closed
         return False
 
     # ── Timing helpers ───────────────────────────────────────────────────────
