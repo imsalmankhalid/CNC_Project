@@ -29,7 +29,7 @@ from PyQt5.QtWidgets import (
 )
 
 import config as cfg
-from core import autocal
+from core import autocal, settings_store
 from core.autocal import (
     AXES, AxisParams, HandwheelCapture, MM_PER_IN, MoveRunner, TrialSet,
 )
@@ -263,7 +263,7 @@ class AutoCalScreen(QWidget):
     SETTLE_MS = 800           # let the motor catch up before the handwheel capture freezes
     BACKLASH_PAUSE_S = 0.3    # pause between the "out" and the "back" move
 
-    PAGES = ("1  MOTOR", "2  HANDWHEEL", "3  BACKLASH", "4  REVIEW")
+    PAGES = ("1  MOTOR", "2  HANDWHEEL", "3  BACKLASH", "4  REVIEW", "5  MACHINE")
 
     def __init__(self, hw, parent=None) -> None:
         super().__init__(parent)
@@ -413,6 +413,7 @@ class AutoCalScreen(QWidget):
         self._pages.addWidget(self._build_handwheel_page())
         self._pages.addWidget(self._build_backlash_page())
         self._pages.addWidget(self._build_review_page())
+        self._pages.addWidget(self._build_machine_page())
         root.addWidget(self._pages, stretch=1)
 
         # Footer: instruction, status, STOP / EXIT
@@ -665,7 +666,8 @@ class AutoCalScreen(QWidget):
         self._say({0: "Take up the slack, zero the dial, run the move, then type what the dial reads.",
                    1: "Zero the dial, mark the handwheel, press START, turn, press DONE.",
                    2: "Optional: measures the play in the screw so it can be recorded.",
-                   3: "Check the proposed values, untick any you do not want, then APPLY."}[idx])
+                   3: "Check the proposed values, untick any you do not want, then APPLY.",
+                   4: "Both axes: feed knob range and the C391 gauge offset. Each SAVE is kept for the next start."}[idx])
 
     def _set_axis(self, axis: str) -> None:
         self._abort_motion()
@@ -1058,9 +1060,9 @@ class AutoCalScreen(QWidget):
             _colour(self._rv_chg[key], CLR_TEXT if abs(pct) < 0.05 else CLR_AMBER)
             self._rv_use[key].setText("USE" if self._rv_use[key].isChecked() else "SKIP")
         errors, warnings = autocal.validate(self._axis, new, cur)
-        notes = [f"\u2715 {e}" for e in errors] + [f"\u26a0 {w}" for w in warnings]
+        notes = [f"\u2715 {e}" for e in errors] + [f"\u25b2 {w}" for w in warnings]
         if self._prop:
-            notes += [f"\u26a0 {w}" for w in self._prop.warnings]
+            notes += [f"\u25b2 {w}" for w in self._prop.warnings]
             if self._prop.backlash_mm is not None:
                 bl = self._prop.backlash_mm
                 self._rv_info.setText(
@@ -1122,7 +1124,109 @@ class AutoCalScreen(QWidget):
         self._refresh_backlash()
         if self._pages.currentIndex() == 3:
             self._refresh_review()
+        self._refresh_machine()
         self._btn_stop.setEnabled(True)
+
+    # -- page 5: machine (feed knob, C391 gauge, spindle) -----------------------
+
+    def _build_machine_page(self) -> QWidget:
+        page = QWidget()
+        lay = QHBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        self._pot = {"lo": None, "hi": None}
+        self._c391 = {"gauge": None, "tip": None}
+
+        left, ll = _card("FEED KNOB RANGE")
+        self._pot_live = _label("", 14, bold=True)
+        ll.addWidget(self._pot_live)
+        ll.addWidget(_label("Turn the knob fully down, SET MIN; fully up, SET MAX; then SAVE.", 13))
+        row = QHBoxLayout()
+        self._btn_pot_lo = _button("SET MIN")
+        self._btn_pot_lo.clicked.connect(lambda: self._pot_mark("lo"))
+        self._btn_pot_hi = _button("SET MAX")
+        self._btn_pot_hi.clicked.connect(lambda: self._pot_mark("hi"))
+        self._btn_pot_save = _button("SAVE RANGE")
+        self._btn_pot_save.clicked.connect(self._pot_save)
+        for b in (self._btn_pot_lo, self._btn_pot_hi, self._btn_pot_save):
+            row.addWidget(b)
+        ll.addLayout(row)
+        self._pot_info = _label("", 13)
+        ll.addWidget(self._pot_info)
+        self._spindle_info = _label("", 13)
+        ll.addWidget(self._spindle_info)
+        ll.addStretch(1)
+        lay.addWidget(left, stretch=1)
+
+        right, rl = _card("C391 GAUGE OFFSET (threading)")
+        rl.addWidget(_label("On one turned OD: touch the C391 gauge, RECORD GAUGE; touch the "
+                            "threading tip, RECORD TIP; then SAVE.", 13))
+        row = QHBoxLayout()
+        self._btn_c391_g = _button("RECORD GAUGE")
+        self._btn_c391_g.clicked.connect(lambda: self._c391_mark("gauge"))
+        self._btn_c391_t = _button("RECORD TIP")
+        self._btn_c391_t.clicked.connect(lambda: self._c391_mark("tip"))
+        row.addWidget(self._btn_c391_g)
+        row.addWidget(self._btn_c391_t)
+        rl.addLayout(row)
+        self._btn_c391_save = _button("SAVE OFFSET")
+        self._btn_c391_save.clicked.connect(self._c391_save)
+        rl.addWidget(self._btn_c391_save)
+        self._c391_info = _label("", 13)
+        rl.addWidget(self._c391_info)
+        rl.addStretch(1)
+        lay.addWidget(right, stretch=1)
+        return page
+
+    def _pot_mark(self, end: str) -> None:
+        self._pot[end] = int(self._hw.read_potentiometer())
+        self._refresh_machine()
+
+    def _pot_save(self) -> None:
+        lo = self._pot["lo"] if self._pot["lo"] is not None else cfg.POT_ADC_MIN
+        hi = self._pot["hi"] if self._pot["hi"] is not None else cfg.POT_ADC_MAX
+        try:
+            autocal.save_pot_range(lo, hi)
+        except ValueError as exc:
+            self._say(str(exc), "error")
+            return
+        self._pot = {"lo": None, "hi": None}
+        self._say(f"Feed knob range {lo} .. {hi} saved.", "ok")
+        self._refresh_machine()
+
+    def _c391_offset_mm(self) -> Optional[float]:
+        g, t = self._c391["gauge"], self._c391["tip"]
+        return None if g is None or t is None else (g - t) / cfg.X_STEPS_PER_MM
+
+    def _c391_mark(self, which: str) -> None:
+        self._c391[which] = self._st.mtr_pos_x
+        self._refresh_machine()
+
+    def _c391_save(self) -> None:
+        mm = self._c391_offset_mm()
+        lo, hi = settings_store.PREFS["THRD_C391"][1:]
+        if mm is None or not lo <= mm <= hi:
+            self._say(f"Record both touches first; the offset must be {lo:g} .. {hi:g} mm.", "error")
+            return
+        settings_store.save_pref("THRD_C391", round(mm, 3))
+        self._c391 = {"gauge": None, "tip": None}
+        self._say(f"C391 offset {mm:.3f} mm saved (Settings shows it too).", "ok")
+        self._refresh_machine()
+
+    def _refresh_machine(self) -> None:
+        pot = self._hw.read_potentiometer()
+        self._pot_live.setText(f"Knob now: {pot}   \u2192   {self._st.feed_rate_ipm:.1f} IPM")
+        lo = self._pot["lo"] if self._pot["lo"] is not None else "\u2014"
+        hi = self._pot["hi"] if self._pot["hi"] is not None else "\u2014"
+        self._pot_info.setText(f"Saved range {cfg.POT_ADC_MIN} .. {cfg.POT_ADC_MAX}   ·   new min {lo}, max {hi}")
+        rpm = self._st.spindle_rpm
+        self._spindle_info.setText(f"Spindle sensor: {rpm:.0f} rpm" if rpm > 0 else
+                                   "Spindle sensor: no pulses (turn the spindle to check it)")
+        mm = self._c391_offset_mm()
+        g = "recorded" if self._c391["gauge"] is not None else "\u2014"
+        t = "recorded" if self._c391["tip"] is not None else "\u2014"
+        self._c391_info.setText(f"Gauge {g}, tip {t}   ·   measured "
+                                f"{'%.3f mm' % mm if mm is not None else chr(0x2014)}   ·   in use {cfg.THRD_C391:.3f} mm")
 
     def _tick(self) -> None:
         if not self._entered:
@@ -1130,6 +1234,9 @@ class AutoCalScreen(QWidget):
         st = self._st
         self._dro_lbl.setText(f"X {self._d(st.x_display_mm()):+.{self._dec}f}   "
                               f"Z {self._d(st.z_display_mm()):+.{self._dec}f}  {self._unit}")
+        if self._pages.currentIndex() == 4 and int(time.monotonic() * 4) != getattr(self, "_mach_tick", None):
+            self._mach_tick = int(time.monotonic() * 4)     # 4 Hz: the knob is read over I2C
+            self._refresh_machine()
 
         if self._runner is not None:
             if self._runner.running:
@@ -1150,4 +1257,4 @@ class AutoCalScreen(QWidget):
         self._status.setText(reason or "Ready")
         _colour(self._status, CLR_AMBER if reason else CLR_GREEN)
         page = self._pages.currentIndex()
-        (self._refresh_motor, self._refresh_hw, self._refresh_backlash, lambda: None)[page]()
+        (self._refresh_motor, self._refresh_hw, self._refresh_backlash, lambda: None, lambda: None)[page]()

@@ -224,7 +224,8 @@ class Operator:
 
     def feed(self, feed_mm_min: float):
         span = cfg.FEED_RATE_MAX_MM - cfg.FEED_RATE_MIN_MM
-        pot = round(18 + (feed_mm_min - cfg.FEED_RATE_MIN_MM) / span * 989)
+        pot = round(cfg.POT_ADC_MIN + (feed_mm_min - cfg.FEED_RATE_MIN_MM) / span
+                    * (cfg.POT_ADC_MAX - cfg.POT_ADC_MIN))
         self.say(f"Feed knob to {feed_mm_min:.0f} mm/min")
         self.hw.set_pot_value(pot)
         yield Wait(lambda: abs(self.state.feed_rate_mm - feed_mm_min) < 0.02 * feed_mm_min, 5.0, "feed rate")

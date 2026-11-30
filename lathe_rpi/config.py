@@ -35,6 +35,9 @@ SPNDL_RPM_MIN     = 240.0
 # ── Feed-rate limits ────────────────────────────────────────────────────────
 FEED_RATE_MIN_MM  = 12.7     # 0.5 IPM
 FEED_RATE_MAX_MM  = 1270.0   # 50 IPM
+# Feed knob ADC reading (0-1023) at the MIN / MAX feed; set on Calibration -> MACHINE.
+POT_ADC_MIN       = 18
+POT_ADC_MAX       = 1007
 
 # ── Handwheel jog speed (electronic gear ratio) ──────────────────────────────
 # Motor travel per handwheel turn is multiplied by the axis ratio, so higher =
