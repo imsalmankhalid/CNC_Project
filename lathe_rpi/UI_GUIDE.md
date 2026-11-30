@@ -7,18 +7,26 @@
 
 ## Screen Overview
 
-The HMI has six screens accessible by touch:
+The HMI has seven screens accessible by touch (screenshots of all of them are in
+[README.md](README.md#6-the-user-interface), regenerate with `python docs/make_screenshots.py`):
 
 ```
 ┌─────────────────────────────────────────────┐
 │  1. Main DRO Screen  ← default on power-on  │
-│  2. Mode Select                              │
+│  2. Mode Select (6 tiles with descriptions)  │
 │  3. Thread Cutting Wizard                    │
 │  4. Profile / Taper Wizard                   │
 │  5. Radius / Sphere Wizard                   │
-│  6. Auto Calibration                         │
+│  6. Calibration                              │
+│  7. Settings & Machine Info                  │
 └─────────────────────────────────────────────┘
 ```
+
+**Screen 7 — Settings & Machine Info** (MODES → Settings & Info): start-up units, limit
+alarm sound, thread spring passes (0–4) and the C391 gauge offset, saved in
+`user_settings.json` (`core/settings_store.PREFS`); plus a read-only panel with the
+steps/mm, handwheel scaling, step-rate limit, spindle/feed ranges, hardware back-end
+and log file actually in use.
 
 Navigation: tap **MODES ▶** from Screen 1 to reach Screen 2. From Screen 2 tap a mode to enter it, or tap **← Back** to return to the DRO.
 
@@ -139,6 +147,27 @@ This is the primary operating screen shown during normal handwheel use.
 | **← Back** | Returns to the main DRO screen without changing mode. |
 
 ---
+
+## Screens 3–5 — Common wizard layout
+
+Thread, Profile and Radius share one layout (`ui/wizard.py`):
+
+```
+⟨⟩ Thread Cutting                                  X +0.5178 in   Z -0.4767 in
+ (1)───(2)───(3)───(4)───(5)      step track: done = green, now = cyan
+Set the spindle speed, then run the pass           prompt
+┌───────────────────────────────────────────────────┐
+│ [−]        Scratch  ·  0:24            [+]  │   hero card: value, live DRO or run progress
+└──────────────────────────────────────────────────┘
+  job summary, or the live work view once the job exists
+[✕ EXIT]                                  [▶ RUN PASS]
+```
+
+- **− / +** appear only on choice steps; **hold** them to repeat, faster the longer you hold. Steps follow the DRO unit (inch by default): radius 0.025 in, depth of cut 0.002 in, measured OD 0.0005 in; in mm 0.5 / 0.05 / 0.01 mm.
+- **Touch-off / position steps** show the live X / Z; move with the handwheels and press the main button.
+- A refused action (for example *retract inside the stock*) shows its reason in red under the value.
+- While a cut runs the main button is hidden, a progress bar and the time left are shown, and EXIT becomes **■ STOP** (aborts the motion).
+- The work view (lower area) replaces the summary once the job is set up; tap it to pause it.
 
 ## Screen 3 — Thread Cutting Wizard
 
