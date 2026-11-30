@@ -85,6 +85,11 @@ USER_SETTINGS_FILE = "user_settings.json"
 # Values applied from the screen are saved here and re-applied at every start-up
 # (they override the *_STEPS_PER_MM_CAL / *_ENC_CNT_PER_REV / *_HANDWHEEL above).
 AUTOCAL_FILE          = "autocal.json"
+# Numbered versions of autocal.json + user_settings.json (core/settings_backup.py),
+# written on every calibration/settings save and at start-up; restore on the
+# calibration screen, page 6 BACKUPS.
+SETTINGS_BACKUP_DIR   = "backups"
+SETTINGS_BACKUP_KEEP  = 50
 AUTOCAL_TEST_MM       = 5.0      # default test-move length (mm)
 AUTOCAL_TEST_MM_MAX   = 25.0     # longest test move offered on the slider (mm)
 AUTOCAL_RATE_SPS      = 1500     # default test-move speed (steps/s)

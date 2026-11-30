@@ -113,6 +113,8 @@ class MainWindow(QMainWindow):
         autocal.load_and_apply()
         # Settings-screen preferences override config.py too
         settings_store.apply_prefs()
+        from core import settings_backup
+        settings_backup.snapshot("start-up")
 
         # Core services
         self._state    = get_state()

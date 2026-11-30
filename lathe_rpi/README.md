@@ -483,6 +483,7 @@ Handwheel direction (WHEEL NORMAL/REVERSED) and jog ratios are saved from the DR
 | `autocal.json` | Calibrated steps/mm, encoder counts, handwheel travel, feed knob range and backlash. It overrides `config.py` at start-up. | Calibration screen |
 | `autocal_history.jsonl` | Every calibration trial (audit trail) | Calibration screen |
 | `user_settings.json` | Jog ratios, wheel directions, Settings-screen preferences | DRO and Settings screens |
+| `backups/vNNNN_<date>.json` | Numbered versions of `autocal.json` + `user_settings.json`, written at every save and at start-up (newest `SETTINGS_BACKUP_KEEP` = 50 kept). Compare a version with the current values and restore it on calibration page **6 BACKUPS**. | Automatic |
 | `logs/lathe.log` | Rotating log (8 MB × 3) with one-line trace records (`thread.pass …`) | The program |
 
 Useful `config.py` entries:

@@ -326,13 +326,20 @@ Turn the spindle by hand or run it slowly. The line **Spindle sensor: … rpm** 
 | Feed knob range | **SAVE RANGE** | `autocal.json` |
 | C391 gauge offset | **SAVE OFFSET** (or the Settings screen) | `user_settings.json` |
 | Every trial and every change, with date and time | automatically | `autocal_history.jsonl` |
+| A numbered **version** of all of the above plus the Settings-screen values | automatically, at every save and at start-up | `backups/v0001_<date>.json` … (newest 50 kept) |
 
 All of these are loaded automatically at every start. The **Settings & Info** screen (MODES → Settings & Info) shows the values in use and whether they come from calibration.
 
 **To undo:**
 
 - **Just now:** press **REVERT TO START** on page 4. This restores the values from when you opened the screen.
-- **Completely, back to the factory values:** delete the file `autocal.json` from the lathe program folder, or ask whoever maintains the machine to do it. Then restart the program. The history file keeps a record of the old values if you need them back.
+- **To any earlier version:** open page **6 BACKUPS**.
+  1. The left list shows every version, newest first, with the date and what made it ("calibration saved", "setting THRD_C391", "start-up", "manual backup").
+  2. Tap a version. The right table lists every value that differs: **Version** (amber) is the value in that backup, **Now** is the value in use. *default* means the value is not in that file, so the `config.py` value applies.
+  3. Tap **RESTORE** and confirm. The current settings are saved as a new version first, so a restore can itself be undone.
+  4. The restored values apply at once, with no restart needed.
+  - **BACKUP NOW** saves a version on demand, for example before you start a new calibration.
+- **Completely, back to the factory values:** delete the file `autocal.json` from the lathe program folder, or ask whoever maintains the machine to do it. Then restart the program. The history file and `backups/` keep a record of the old values if you need them back.
 
 ---
 

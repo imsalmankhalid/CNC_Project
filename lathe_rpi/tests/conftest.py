@@ -72,6 +72,12 @@ def quiet_event_beeps(monkeypatch):
     monkeypatch.setattr(cfg, "SOUND_EVENTS", False)
 
 
+@pytest.fixture(autouse=True)
+def isolated_backups(tmp_path, monkeypatch):
+    """Settings versions go to a per-test folder."""
+    monkeypatch.setattr(cfg, "SETTINGS_BACKUP_DIR", str(tmp_path / "backups"))
+
+
 _CAL_KEYS = [f"{a}_{n}" for a in "XZ"
              for n in ("STEPS_PER_MM_CAL", "ENC_CNT_PER_REV", "HANDWHEEL")] + ["POT_ADC_MIN", "POT_ADC_MAX"]
 

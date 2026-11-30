@@ -31,3 +31,4 @@ lathe_rpi/user_settings.json
 user_settings.json
 lathe_rpi/autocal.json
 lathe_rpi/autocal_history.jsonl
+lathe_rpi/backups/

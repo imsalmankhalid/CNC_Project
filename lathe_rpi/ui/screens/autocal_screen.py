@@ -23,13 +23,15 @@ import time
 from typing import Optional
 
 from PyQt5.QtCore import Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
-    QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QPushButton, QSlider, QStackedWidget, QVBoxLayout, QWidget,
+    QButtonGroup, QDialog, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QListWidget,
+    QListWidgetItem, QMessageBox, QPushButton, QScroller, QSlider, QStackedWidget, QTableWidget,
+    QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 import config as cfg
-from core import autocal, settings_store
+from core import autocal, settings_backup, settings_store
 from core.autocal import (
     AXES, AxisParams, HandwheelCapture, MM_PER_IN, MoveRunner, TrialSet,
 )
@@ -263,7 +265,7 @@ class AutoCalScreen(QWidget):
     SETTLE_MS = 800           # let the motor catch up before the handwheel capture freezes
     BACKLASH_PAUSE_S = 0.3    # pause between the "out" and the "back" move
 
-    PAGES = ("1  MOTOR", "2  HANDWHEEL", "3  BACKLASH", "4  REVIEW", "5  MACHINE")
+    PAGES = ("1  MOTOR", "2  HANDWHEEL", "3  BACKLASH", "4  REVIEW", "5  MACHINE", "6  BACKUPS")
 
     def __init__(self, hw, parent=None) -> None:
         super().__init__(parent)
@@ -363,7 +365,7 @@ class AutoCalScreen(QWidget):
 
     # ── UI construction ───────────────────────────────────────────────────────
 
-    HELP_TOPICS = ("cal_motor", "cal_handwheel", "cal_backlash", "cal_review", "cal_machine")
+    HELP_TOPICS = ("cal_motor", "cal_handwheel", "cal_backlash", "cal_review", "cal_machine", "cal_backup")
 
     def help_topic(self) -> str:
         return self.HELP_TOPICS[min(self._pages.currentIndex(), len(self.HELP_TOPICS) - 1)]
@@ -421,6 +423,7 @@ class AutoCalScreen(QWidget):
         self._pages.addWidget(self._build_backlash_page())
         self._pages.addWidget(self._build_review_page())
         self._pages.addWidget(self._build_machine_page())
+        self._pages.addWidget(self._build_backup_page())
         root.addWidget(self._pages, stretch=1)
 
         # Footer: instruction, status, STOP / EXIT
@@ -674,7 +677,11 @@ class AutoCalScreen(QWidget):
                    1: "Zero the dial, mark the handwheel, press START, turn, press DONE.",
                    2: "Optional: measures the play in the screw so it can be recorded.",
                    3: "Check the proposed values, untick any you do not want, then APPLY.",
-                   4: "Both axes: feed knob range and the C391 gauge offset. Each SAVE is kept for the next start."}[idx])
+                   4: "Both axes: feed knob range and the C391 gauge offset. Each SAVE is kept for the next start.",
+                   5: "Every calibration or settings save is kept as a version. Pick one to see what differs, "
+                      "then RESTORE."}[idx])
+        if idx == 5:
+            self._refresh_backups()
 
     def _set_axis(self, axis: str) -> None:
         self._abort_motion()
@@ -1235,6 +1242,137 @@ class AutoCalScreen(QWidget):
         self._c391_info.setText(f"Gauge {g}, tip {t}   ·   measured "
                                 f"{'%.3f mm' % mm if mm is not None else chr(0x2014)}   ·   in use {cfg.THRD_C391:.3f} mm")
 
+    # -- page 6: backups ------------------------------------------------------
+
+    def _build_backup_page(self) -> QWidget:
+        page = QWidget()
+        lay = QHBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+
+        left, ll = _card("VERSIONS  (newest first)")
+        self._bk_list = QListWidget()
+        self._bk_list.setStyleSheet(f"QListWidget {{ {_TEXT} font-size: 13px; border: none; }}"
+                                    f"QListWidget::item {{ min-height: 30px; }}"
+                                    f"QListWidget::item:selected {{ background: {CLR_ACCENT}; color: #04202a; }}")
+        QScroller.grabGesture(self._bk_list.viewport(), QScroller.LeftMouseButtonGesture)
+        self._bk_list.currentRowChanged.connect(lambda _r: self._show_backup_diff())
+        ll.addWidget(self._bk_list, 1)
+        row = QHBoxLayout()
+        self._btn_bk_now = _button("BACKUP NOW")
+        self._btn_bk_now.clicked.connect(self._backup_now)
+        self._btn_bk_restore = _button("RESTORE")
+        self._btn_bk_restore.clicked.connect(self._restore_backup)
+        row.addWidget(self._btn_bk_now)
+        row.addWidget(self._btn_bk_restore)
+        ll.addLayout(row)
+        lay.addWidget(left, stretch=1)
+
+        right, rl = _card("DIFFERENCES  (this version \u2192 now)")
+        self._bk_table = QTableWidget(0, 3)
+        self._bk_table.setHorizontalHeaderLabels(["Setting", "Version", "Now"])
+        self._bk_table.verticalHeader().setVisible(False)
+        self._bk_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self._bk_table.setSelectionMode(QTableWidget.NoSelection)
+        self._bk_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self._bk_table.setStyleSheet(f"QTableWidget {{ {_TEXT} font-size: 12px; border: none; gridline-color: #2e2e2e; }}"
+                                     f"QHeaderView::section {{ background: #1a1a1a; color: {CLR_ACCENT}; "
+                                     f"border: none; font-weight: bold; }}")
+        rl.addWidget(self._bk_table, 1)
+        self._bk_info = _label("", 13)
+        rl.addWidget(self._bk_info)
+        lay.addWidget(right, stretch=1)
+        return page
+
+    @staticmethod
+    def _setting_name(key: str) -> str:
+        names = {"steps_per_mm": "steps / mm", "enc_per_rev": "handwheel counts / rev",
+                 "handwheel_mm": "handwheel mm / rev"}
+        parts = key.split(".")
+        if parts[:2] == ["autocal", "axes"] and len(parts) == 4:
+            return f"{parts[2].upper()} {names.get(parts[3], parts[3])}"
+        if parts[:2] == ["autocal", "pot"]:
+            return f"Feed knob {'min' if parts[-1] == 'lo' else 'max'}"
+        if parts[:2] == ["autocal", "backlash_mm"]:
+            return f"{parts[-1].upper()} backlash (mm)"
+        if parts[:2] == ["user_settings", "prefs"]:
+            return {"DEFAULT_UNIT_MM": "Start-up units mm", "LIMIT_SOUND": "Limit alarm sound",
+                    "SOUND_EVENTS": "Pass / job beeps", "THRD_AUTO_SPRING": "Thread spring passes",
+                    "THRD_C391": "C391 gauge offset (mm)"}.get(parts[-1], parts[-1])
+        if parts[0] == "user_settings":
+            m = {"jog_ratio": "jog ratio", "invert": "wheel reversed"}
+            stem, _, axis = parts[-1].rpartition("_")
+            return f"{axis.upper()} {m.get(stem, stem)}" if stem in m else parts[-1]
+        return key.split(".", 1)[-1]
+
+    @staticmethod
+    def _fmt_setting(v) -> str:
+        if v is None:
+            return "default"
+        if isinstance(v, float):
+            return f"{v:.4g}"
+        return str(v)
+
+    def _refresh_backups(self) -> None:
+        self._bk_versions = settings_backup.versions()
+        self._bk_list.blockSignals(True)
+        self._bk_list.clear()
+        for v in self._bk_versions:
+            self._bk_list.addItem(QListWidgetItem(v.label))
+        self._bk_list.blockSignals(False)
+        if self._bk_versions:
+            self._bk_list.setCurrentRow(0)
+        self._show_backup_diff()
+
+    def _selected_backup(self):
+        row = self._bk_list.currentRow()
+        versions = getattr(self, "_bk_versions", [])
+        return versions[row] if 0 <= row < len(versions) else None
+
+    def _show_backup_diff(self) -> None:
+        v = self._selected_backup()
+        changes = settings_backup.diff(v.files, settings_backup.current()) if v else []
+        self._bk_table.setRowCount(len(changes))
+        for r, (key, old, new) in enumerate(changes):
+            for c, text in enumerate((self._setting_name(key), self._fmt_setting(old), self._fmt_setting(new))):
+                item = QTableWidgetItem(text)
+                if c == 1:
+                    item.setForeground(QColor(CLR_AMBER))
+                self._bk_table.setItem(r, c, item)
+        if v is None:
+            self._bk_info.setText("No versions yet: press BACKUP NOW.")
+        else:
+            self._bk_info.setText(f"v{v.number}: {len(changes)} setting(s) differ from now." if changes
+                                  else f"v{v.number} is the same as now.")
+        self._btn_bk_restore.setEnabled(bool(changes) and not self._busy)
+
+    def _backup_now(self) -> None:
+        v = settings_backup.snapshot("manual backup", force=True)
+        if v:
+            self._say(f"Saved as v{v.number}.", "ok")
+        else:
+            self._say("Could not write the backup folder.", "error")
+        self._refresh_backups()
+
+    def _restore_backup(self) -> None:
+        v = self._selected_backup()
+        if v is None or self._busy:
+            return
+        n = len(settings_backup.diff(v.files, settings_backup.current()))
+        reply = QMessageBox.question(
+            self, "Restore settings",
+            f"Restore v{v.number} ({v.reason})?\n\n{n} setting(s) change now. "
+            "The current settings are saved as a new version first.",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if reply != QMessageBox.Yes:
+            return
+        changes = settings_backup.restore(v)
+        self._before = {a: autocal.current_params(a) for a in AXES}
+        self._say(f"v{v.number} restored: {len(changes)} setting(s) changed. "
+                  "The previous state is kept as a version.", "ok")
+        self._refresh_all()
+        self._refresh_backups()
+
     def _tick(self) -> None:
         if not self._entered:
             return
@@ -1264,4 +1402,5 @@ class AutoCalScreen(QWidget):
         self._status.setText(reason or "Ready")
         _colour(self._status, CLR_AMBER if reason else CLR_GREEN)
         page = self._pages.currentIndex()
-        (self._refresh_motor, self._refresh_hw, self._refresh_backlash, lambda: None, lambda: None)[page]()
+        (self._refresh_motor, self._refresh_hw, self._refresh_backlash, lambda: None, lambda: None,
+         lambda: None)[page]()

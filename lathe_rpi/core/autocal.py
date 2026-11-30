@@ -149,6 +149,21 @@ def _write(data: dict) -> None:
         os.replace(tmp, path)   # atomic: no half-written file on power loss
     except OSError as exc:
         log.warning("Could not save calibration: %s", exc)
+        return
+    from core import settings_backup
+    settings_backup.snapshot("calibration saved")
+
+
+CAL_KEYS = [f"{a}_{n}" for a in "XZ" for n in ("STEPS_PER_MM_CAL", "ENC_CNT_PER_REV", "HANDWHEEL")] \
+    + ["POT_ADC_MIN", "POT_ADC_MAX"]
+_CAL_DEFAULTS = {k: getattr(cfg, k) for k in CAL_KEYS}   # config.py values, before autocal.json
+
+
+def reset_to_defaults() -> None:
+    """Put the calibration back to config.py (before re-applying a restored file)."""
+    for k, v in _CAL_DEFAULTS.items():
+        setattr(cfg, k, v)
+    cfg.recompute_derived()
 
 
 def _log_history(entry: dict) -> None:

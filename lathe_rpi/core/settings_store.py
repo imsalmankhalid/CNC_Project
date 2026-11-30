@@ -82,6 +82,7 @@ PREFS = {
     "THRD_AUTO_SPRING": (int, 0, 4),
     "THRD_C391": (float, 5.0, 30.0),
 }
+_PREF_DEFAULTS = {k: getattr(cfg, k) for k in PREFS}   # config.py values, before any file
 
 
 def _clean(key: str, value):
@@ -116,6 +117,14 @@ def save_pref(key: str, value) -> None:
     data = _read()
     data.setdefault("prefs", {})[key] = value
     _write(data)
+    from core import settings_backup
+    settings_backup.snapshot(f"setting {key}")
+
+
+def reset_prefs_to_defaults() -> None:
+    """Put every preference back to its config.py value (before re-applying a file)."""
+    for key, value in _PREF_DEFAULTS.items():
+        setattr(cfg, key, value)
 
 
 def _write(data: dict) -> None:
