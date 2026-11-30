@@ -244,10 +244,16 @@ class MainWindow(QMainWindow):
 def run_app() -> None:
     app = QApplication(sys.argv)
     app.setApplicationName("MbW Lathe")
+    splash = None
+    if cfg.SPLASH_ENABLED:
+        from ui.splash import Splash
+        splash = Splash(app)
 
     try:
         hw = _create_hardware()
     except HardwareUnavailable as exc:
+        if splash:
+            splash.widget.close()
         log.error(KV("system.error", thread="main", error=str(exc).splitlines()[0]))
         QMessageBox.critical(None, "MbW Lathe - no hardware", str(exc))
         sys.exit(2)
@@ -257,5 +263,7 @@ def run_app() -> None:
         app.setOverrideCursor(Qt.BlankCursor)
 
     window = MainWindow(hw=hw)
+    if splash:
+        splash.finish(window)
     window.show()
     sys.exit(app.exec_())

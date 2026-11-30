@@ -296,3 +296,6 @@ DISPLAY_WIDTH   = 800
 DISPLAY_HEIGHT  = 480
 DEFAULT_UNIT_MM = False       # DRO unit at start-up: False = inch, True = mm
 FULLSCREEN      = True        # True = fills touchscreen on RPi; use 'python main.py --windowed' for desktop
+# Start-up splash (ui/splash.py) while the hardware and screens come up.
+SPLASH_ENABLED  = True
+SPLASH_MIN_S    = 1.5         # shown at least this long
