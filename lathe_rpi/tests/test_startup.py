@@ -39,9 +39,10 @@ def _fake_hal(monkeypatch, name, cls_name, fail=False):
     return HW
 
 
-def test_desktop_gets_the_mock(monkeypatch):
+def test_desktop_refuses_to_run_without_the_lathe(monkeypatch):
     monkeypatch.setattr(app_mod.platform, "system", lambda: "Windows")
-    assert isinstance(app_mod._create_hardware(), MockInterface)
+    with pytest.raises(app_mod.HardwareUnavailable, match="sim_run.py"):
+        app_mod._create_hardware()
 
 
 def test_pi5_backend_is_preferred(monkeypatch):
@@ -54,7 +55,7 @@ def test_pi5_backend_is_preferred(monkeypatch):
     assert isinstance(hw, hw5) and hw.ready and cfg.FULLSCREEN is True
 
 
-def test_pi_falls_back_to_pigpio_then_mock(monkeypatch):
+def test_pi_falls_back_to_pigpio_and_never_to_a_mock(monkeypatch):
     monkeypatch.setattr(app_mod.platform, "system", lambda: "Linux")
     monkeypatch.setattr(app_mod.platform, "machine", lambda: "armv7l")
     monkeypatch.setattr(cfg, "FULLSCREEN", False)
@@ -64,7 +65,20 @@ def test_pi_falls_back_to_pigpio_then_mock(monkeypatch):
     assert isinstance(app_mod._create_hardware(), hw4)
     assert cfg.FULLSCREEN is False, "--windowed keeps the window"
     _fake_hal(monkeypatch, "hal.rpi_interface", "RpiInterface", fail=True)
-    assert isinstance(app_mod._create_hardware(), MockInterface)
+    with pytest.raises(app_mod.HardwareUnavailable, match="Rpi5Interface: no GPIO"):
+        app_mod._create_hardware()
+
+
+def test_run_app_without_hardware_shows_why_and_exits(monkeypatch):
+    shown = []
+    monkeypatch.setattr(app_mod, "QApplication", lambda argv: types.SimpleNamespace(
+        setApplicationName=lambda n: None))
+    monkeypatch.setattr(app_mod.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(app_mod.QMessageBox, "critical", lambda *a: shown.append(a[2]))
+    monkeypatch.setattr(app_mod, "MainWindow", lambda **kw: pytest.fail("must not start the HMI"))
+    with pytest.raises(SystemExit) as exc:
+        app_mod.run_app()
+    assert exc.value.code == 2 and "not the lathe's" in shown[0]
 
 
 def test_run_app_builds_the_window_and_exits_with_qt(monkeypatch):
@@ -84,15 +98,19 @@ def test_run_app_builds_the_window_and_exits_with_qt(monkeypatch):
             return 3
 
     class FakeWindow:
+        def __init__(self, hw=None):
+            calls.append(type(hw).__name__)
+
         def show(self):
             calls.append("show")
 
     monkeypatch.setattr(app_mod, "QApplication", FakeApp)
     monkeypatch.setattr(app_mod, "MainWindow", FakeWindow)
+    monkeypatch.setattr(app_mod, "_create_hardware", lambda: types.SimpleNamespace())
     monkeypatch.setattr(cfg, "FULLSCREEN", True)
     with pytest.raises(SystemExit) as exc:
         app_mod.run_app()
-    assert exc.value.code == 3 and calls == ["app", "MbW Lathe", "cursor", "show"]
+    assert exc.value.code == 3 and calls == ["app", "MbW Lathe", "cursor", "SimpleNamespace", "show"]
 
 
 def test_main_py_windowed_flag(monkeypatch):

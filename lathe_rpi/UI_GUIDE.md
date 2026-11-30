@@ -299,4 +299,4 @@ WIZARD CONTROLS (Thread / Profile / Radius)
 - **Z-STOP is per memory slot.** If you switch from M1 to M2, the stop display updates to M2's stop value.
 - **Zeroing does not clear the stop.** Use **CLR STOP** to explicitly remove a set stop point.
 - **Feed rate** is controlled by the physical potentiometer knob, not by on-screen buttons. The IPM value shown is read-only.
-- **E-STOP** in mock mode (desktop testing) only sets a software flag. On the real RPi the ENABLE pins to the servo drives must also be wired to the E-stop circuit.
+- **E-STOP** on the screen only sets a software flag. On the real Pi the ENABLE pins to the servo drives must also be wired to the E-stop circuit.
