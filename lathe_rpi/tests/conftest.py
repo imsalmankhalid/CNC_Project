@@ -41,3 +41,18 @@ def hw_state(hw, state):
 def isolated_user_settings(tmp_path, monkeypatch):
     """Keep tests from reading/writing the real user_settings.json."""
     monkeypatch.setattr(cfg, "USER_SETTINGS_FILE", str(tmp_path / "user_settings.json"))
+
+
+_CAL_KEYS = [f"{a}_{n}" for a in "XZ"
+             for n in ("STEPS_PER_MM_CAL", "ENC_CNT_PER_REV", "HANDWHEEL")]
+
+
+@pytest.fixture(autouse=True)
+def isolated_autocal(tmp_path, monkeypatch):
+    """Own autocal.json per test, and undo any run-time calibration afterwards."""
+    monkeypatch.setattr(cfg, "AUTOCAL_FILE", str(tmp_path / "autocal.json"))
+    saved = {k: getattr(cfg, k) for k in _CAL_KEYS}
+    yield
+    for k, v in saved.items():
+        setattr(cfg, k, v)
+    cfg.recompute_derived()

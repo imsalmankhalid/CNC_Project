@@ -73,6 +73,17 @@ JOG_PACE_RESTART_S   = 0.03     # idle longer than this -> ramp restarts from sl
 # Relative paths are relative to the project dir.
 USER_SETTINGS_FILE = "user_settings.json"
 
+# ── Auto-calibration screen (ui/screens/autocal_screen.py, core/autocal.py) ───
+# Values applied from the screen are saved here and re-applied at every start-up
+# (they override the *_STEPS_PER_MM_CAL / *_ENC_CNT_PER_REV / *_HANDWHEEL above).
+AUTOCAL_FILE          = "autocal.json"
+AUTOCAL_TEST_MM       = 5.0      # default test-move length (mm)
+AUTOCAL_TEST_MM_MAX   = 25.0     # longest test move offered on the slider (mm)
+AUTOCAL_RATE_SPS      = 1500     # default test-move speed (steps/s)
+AUTOCAL_RATE_MAX_SPS  = 4000     # fastest test-move speed offered (steps/s)
+AUTOCAL_PRELOAD_STEPS = 400      # take-up creep before each measurement (removes backlash)
+AUTOCAL_MAX_CHANGE_PCT = 50.0    # refuse to apply a correction larger than this (catches mm/in mix-ups)
+
 # ── Half-nut feed smoothing ─────────────────────────────────────────────────
 # The ClearPath cannot jump instantly to full speed (it buzzes / stalls), so
 # the feed ramps from HALFNUT_START_FEED_MM up to the pot's feed rate.
@@ -92,19 +103,10 @@ THRD_AUTO_SPRING  = 2        # Number of automatic spring passes
 MTR_MIN_DELAY_US  = 600      # ClearPath minimum inter-step delay (µs)
 
 # ── Derived Z constants (do not edit) ───────────────────────────────────────
-Z_PITCH           = Z_SCR_PITCH * (Z_MTR_PULLEY / Z_SCR_PULLEY)
-if Z_STEPS_PER_MM_CAL:   # effective mm of travel per motor rev, from the measurement
-    Z_PITCH       = Z_MTR_CNT_PER_REV / Z_STEPS_PER_MM_CAL
-Z_COUNT_ADJUST    = (Z_HANDWHEEL / Z_ENC_CNT_PER_REV) / (Z_PITCH / Z_MTR_CNT_PER_REV)
-Z_COUNT_ADJ_INV   = 1.0 / Z_COUNT_ADJUST   # enc counts per motor count
-Z_MAX_MTR_CNT     = int(Z_MAX_TRAVEL_MM / (Z_PITCH / Z_MTR_CNT_PER_REV))
+# (built by recompute_derived() below, which the auto-calibration screen also calls)
 
 # ── Derived X constants (do not edit) ───────────────────────────────────────
-X_PITCH           = X_SCR_PITCH * (X_MTR_PULLEY / X_SCR_PULLEY)
-if X_STEPS_PER_MM_CAL:
-    X_PITCH       = X_MTR_CNT_PER_REV / X_STEPS_PER_MM_CAL
-X_COUNT_ADJUST    = (X_HANDWHEEL / X_ENC_CNT_PER_REV) / (X_PITCH / X_MTR_CNT_PER_REV)
-X_COUNT_ADJ_INV   = 1.0 / X_COUNT_ADJUST
+# (built by recompute_derived() below)
 
 # ── Handwheel velocity limits (mm/min) used for step-size banding ───────────
 Z_VEL_LIMIT_A     = 20
@@ -114,8 +116,31 @@ Z_VEL_LIMIT_D     = 2000
 
 Z_MAX_HW_VEL      = 5.0      # max physical HW rotation (rev/s)
 Z_BUF_MULT        = 0.3      # buffer fraction  (~1/3 of enc counts/rev)
-Z_MAX_ENC_BUF     = Z_BUF_MULT * Z_ENC_CNT_PER_REV
-Z_MAX_VEL         = Z_MAX_HW_VEL * Z_HANDWHEEL * 60.0   # mm/min
+
+
+def recompute_derived() -> None:
+    """Rebuild every constant derived from the *_STEPS_PER_MM_CAL, *_ENC_CNT_PER_REV
+    and *_HANDWHEEL values.  Call it after changing any of them at run time."""
+    global Z_PITCH, Z_COUNT_ADJUST, Z_COUNT_ADJ_INV, Z_MAX_MTR_CNT
+    global X_PITCH, X_COUNT_ADJUST, X_COUNT_ADJ_INV, Z_MAX_ENC_BUF, Z_MAX_VEL
+
+    # Effective mm of travel per motor rev: from the measurement when set.
+    Z_PITCH = (Z_MTR_CNT_PER_REV / Z_STEPS_PER_MM_CAL if Z_STEPS_PER_MM_CAL
+               else Z_SCR_PITCH * (Z_MTR_PULLEY / Z_SCR_PULLEY))
+    Z_COUNT_ADJUST = (Z_HANDWHEEL / Z_ENC_CNT_PER_REV) / (Z_PITCH / Z_MTR_CNT_PER_REV)
+    Z_COUNT_ADJ_INV = 1.0 / Z_COUNT_ADJUST   # enc counts per motor count
+    Z_MAX_MTR_CNT = int(Z_MAX_TRAVEL_MM / (Z_PITCH / Z_MTR_CNT_PER_REV))
+
+    X_PITCH = (X_MTR_CNT_PER_REV / X_STEPS_PER_MM_CAL if X_STEPS_PER_MM_CAL
+               else X_SCR_PITCH * (X_MTR_PULLEY / X_SCR_PULLEY))
+    X_COUNT_ADJUST = (X_HANDWHEEL / X_ENC_CNT_PER_REV) / (X_PITCH / X_MTR_CNT_PER_REV)
+    X_COUNT_ADJ_INV = 1.0 / X_COUNT_ADJUST
+
+    Z_MAX_ENC_BUF = Z_BUF_MULT * Z_ENC_CNT_PER_REV
+    Z_MAX_VEL = Z_MAX_HW_VEL * Z_HANDWHEEL * 60.0   # mm/min
+
+
+recompute_derived()
 
 # ── GPIO pin assignments (BCM numbering) ────────────────────────────────────
 # Encoders (must be on interrupt-capable pins)

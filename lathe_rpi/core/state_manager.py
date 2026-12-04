@@ -51,6 +51,10 @@ class MachineState:
     jog_ratio_x: float = cfg.JOG_X_RATIO_DEFAULT
     jog_ratio_z: float = cfg.JOG_Z_RATIO_DEFAULT
 
+    # True while another component (the auto-calibration screen) drives the
+    # motors itself; the handwheel follower then only tracks the encoders.
+    motion_hold: bool = False
+
     # ── Mode ──────────────────────────────────────────────────────────────
     # 0=standard DRO  1=thread  2=(reserved)  3=profile  4=radius  999=menu
     mode: int = 0
