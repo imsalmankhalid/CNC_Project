@@ -71,6 +71,7 @@ def test_pi_falls_back_to_pigpio_and_never_to_a_mock(monkeypatch):
 
 def test_run_app_without_hardware_shows_why_and_exits(monkeypatch):
     shown = []
+    monkeypatch.setattr(cfg, "SPLASH_ENABLED", False)
     monkeypatch.setattr(app_mod, "QApplication", lambda argv: types.SimpleNamespace(
         setApplicationName=lambda n: None))
     monkeypatch.setattr(app_mod.platform, "system", lambda: "Windows")
@@ -108,9 +109,56 @@ def test_run_app_builds_the_window_and_exits_with_qt(monkeypatch):
     monkeypatch.setattr(app_mod, "MainWindow", FakeWindow)
     monkeypatch.setattr(app_mod, "_create_hardware", lambda: types.SimpleNamespace())
     monkeypatch.setattr(cfg, "FULLSCREEN", True)
+    monkeypatch.setattr(cfg, "SPLASH_ENABLED", False)
     with pytest.raises(SystemExit) as exc:
         app_mod.run_app()
     assert exc.value.code == 3 and calls == ["app", "MbW Lathe", "cursor", "SimpleNamespace", "show"]
+
+
+def test_run_app_shows_the_splash_until_the_window_is_ready(monkeypatch):
+    import ui.splash as splash_mod
+    events = []
+
+    class FakeSplash:
+        def __init__(self, qapp):
+            events.append("splash")
+            self.widget = types.SimpleNamespace(close=lambda: events.append("closed"))
+
+        def finish(self, window):
+            events.append("finish")
+
+    class FakeWindow:
+        def __init__(self, hw=None):
+            events.append("window")
+
+        def show(self):
+            events.append("show")
+
+    monkeypatch.setattr(splash_mod, "Splash", FakeSplash)
+    monkeypatch.setattr(app_mod, "QApplication", lambda argv: types.SimpleNamespace(
+        setApplicationName=lambda n: None, setOverrideCursor=lambda c: None, exec_=lambda: 0))
+    monkeypatch.setattr(app_mod, "MainWindow", FakeWindow)
+    monkeypatch.setattr(app_mod, "_create_hardware", lambda: object())
+    monkeypatch.setattr(cfg, "SPLASH_ENABLED", True)
+    with pytest.raises(SystemExit):
+        app_mod.run_app()
+    assert events == ["splash", "window", "finish", "show"]
+
+
+def test_splash_picture_and_minimum_time(monkeypatch):
+    import time
+    from ui.splash import Splash, make_pixmap
+    pix = make_pixmap(400, 240)
+    assert (pix.width(), pix.height()) == (400, 240)
+    img = pix.toImage()
+    assert img.pixelColor(200, 5) != img.pixelColor(200, 120), "something is drawn"
+    monkeypatch.setattr(cfg, "SPLASH_MIN_S", 0.2)
+    monkeypatch.setattr(cfg, "FULLSCREEN", False)
+    t0 = time.monotonic()
+    s = Splash(app)
+    assert s.widget.isVisible()
+    s.finish(None)
+    assert time.monotonic() - t0 >= 0.2
 
 
 def test_main_py_windowed_flag(monkeypatch):

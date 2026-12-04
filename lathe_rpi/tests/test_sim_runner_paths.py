@@ -80,25 +80,7 @@ def test_verification_crash_does_not_hide_the_run(monkeypatch):
 
 
 # ── work view slot (animation off / on) ──────────────────────────────────────
-
-def test_work_view_slot_off_adds_only_a_stretch(monkeypatch):
-    from ui import work_view_slot
-    monkeypatch.setattr(cfg, "ANIMATION_ENABLED", False)
-    host = QWidget()
-    lay = QVBoxLayout(host)
-    assert work_view_slot.add_work_view(lay, mode=None) is None
-    assert lay.count() == 1 and lay.itemAt(0).spacerItem() is not None
-
-
-def test_work_view_slot_on_creates_the_view(monkeypatch, hw_state):
-    from modes.profile_mode import ProfileMode
-    from ui import work_view_slot
-    monkeypatch.setattr(cfg, "ANIMATION_ENABLED", True)
-    host = QWidget()
-    lay = QVBoxLayout(host)
-    view = work_view_slot.add_work_view(lay, ProfileMode(hw_state[0]))
-    assert view is not None and lay.count() == 1
-
+# The work view slot is part of the HMI redesign, not ported to this branch yet.
 
 # ── limit alarm WAV player ───────────────────────────────────────────────────
 

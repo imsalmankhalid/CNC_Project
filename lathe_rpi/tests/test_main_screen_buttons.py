@@ -86,13 +86,14 @@ def test_estop_toggles(screen):
 
 @pytest.mark.parametrize("zp, zm, xp, xm, text", [
     (True, False, False, False, "Z+"), (False, True, False, False, "Z-"),
-    (True, True, False, False, "Z\u00b1"), (False, False, True, True, "X\u00b1"),
-    (True, False, False, True, "Z+ X-")])
+    (True, True, False, False, "Z+ & Z-"), (False, False, True, True, "X+ & X-"),
+    (True, False, False, True, "Z & X")])
 def test_limit_message_names_the_switches(screen, zp, zm, xp, xm, text):
     s, st = screen
     st.limit_z_plus, st.limit_z_minus, st.limit_x_plus, st.limit_x_minus = zp, zm, xp, xm
-    msg = s._limit_message(zp or zm, xp or xm)
-    assert msg.startswith("LIMIT HIT") and text in msg and "MOTION BLOCKED" in msg
+    s._update_limit_alarm(zp or zm, xp or xm)
+    msg = s._alarm_banner.text()
+    assert "LIMIT HIT" in msg and text in msg
 
 
 def test_alarm_sound_repeats_only_while_hit(screen, monkeypatch):

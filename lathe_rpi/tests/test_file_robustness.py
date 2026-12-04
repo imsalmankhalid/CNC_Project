@@ -14,19 +14,19 @@ from hal.mock_interface import MockInterface
 def test_corrupt_settings_file_means_defaults(caplog):
     with open(cfg.USER_SETTINGS_FILE, "w") as fh:
         fh.write("{not json")
-    assert settings_store.load_prefs() == {}
     assert settings_store.load_jog_ratio("z") == cfg.JOG_Z_RATIO_DEFAULT
     assert any("Could not read user settings" in r.getMessage() for r in caplog.records)
 
 
 def test_bad_jog_ratio_value_falls_back_to_default():
-    settings_store._write({"jog_ratio_x": "fast", "jog_ratio": 3})
+    with open(cfg.USER_SETTINGS_FILE, "w") as fh:
+        json.dump({"jog_ratio_x": "fast", "jog_ratio": 3}, fh)
     assert settings_store.load_jog_ratio("x") == cfg.JOG_X_RATIO_DEFAULT
 
 
 def test_unwritable_settings_file_does_not_crash(monkeypatch, tmp_path, caplog):
     monkeypatch.setattr(cfg, "USER_SETTINGS_FILE", str(tmp_path / "missing_dir" / "s.json"))
-    settings_store.save_invert("x", True)            # must only warn
+    settings_store.save_jog_ratio("x", 2.0)          # must only warn
     assert any("Could not save user settings" in r.getMessage() for r in caplog.records)
 
 

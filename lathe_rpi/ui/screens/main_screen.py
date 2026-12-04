@@ -415,12 +415,15 @@ class MainScreen(QWidget):
 
     def _on_estop(self) -> None:
         st = self._state
-        if st.estop:
-            st.estop = False
+        st.estop = not st.estop
+        self._show_estop(st.estop)
+
+    def _show_estop(self, on: bool) -> None:
+        self._estop_shown = on
+        if not on:
             self._btn_estop.setText("⬛ E-STOP")
             self._btn_estop.setStyleSheet("")
         else:
-            st.estop = True
             self._btn_estop.setText("⚠ RESET ESTOP")
             self._btn_estop.setStyleSheet(
                 "background-color: #ff1744; color: white; border-color: #ff0000;"
@@ -430,6 +433,8 @@ class MainScreen(QWidget):
 
     def _refresh(self) -> None:
         st = self._state
+        if st.estop != getattr(self, "_estop_shown", False):   # set by the physical switch
+            self._show_estop(st.estop)
         unit = st.unit_label()
         prec = 3 if st.unit_mm else 4
 

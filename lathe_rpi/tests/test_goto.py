@@ -134,63 +134,6 @@ def test_report_without_a_stop_has_no_eta(hw_state):
 
 
 # ── DRO screen ────────────────────────────────────────────────────────────────
-
-@pytest.fixture
-def screen(hw_state):
-    from modes.standard_mode import StandardMode
-    from ui.screens.main_screen import MainScreen
-    hw, st = hw_state
-    s = MainScreen(StandardMode(hw))
-    s._timer.stop()
-    return s, st
-
-
-def test_dialog_enables_only_reachable_targets(screen):
-    from ui.goto_dialog import GotoDialog
-    s, st = screen
-    st.mem_stop_z[0] = 1234
-    d = GotoDialog(s._mover, s)
-    assert d.buttons["zstop"].isEnabled() and not d.buttons["cut_start"].isEnabled()
-    assert "not set" in d.buttons["cut_start"].text()
-    st.estop = True
-    d = GotoDialog(s._mover, s)
-    assert not any(b.isEnabled() for b in d.buttons.values()) and "E-STOP" in d.note.text()
-    d.buttons["zstop"].setEnabled(True)
-    d.buttons["zstop"].click()
-    assert d.choice == "zstop"
-
-
-def test_banner_shows_progress_and_beeps_at_the_target(screen, monkeypatch):
-    from ui import sounds
-    s, st = screen
-    played = []
-    monkeypatch.setattr(sounds, "play", lambda ev, background=True: played.append(ev))
-    st.job_text, st.job_frac, st.job_eta_s = "FEED \u2192 Z-STOP", 0.4, 83.0
-    s._refresh()
-    text = s._alarm_banner.text()
-    assert "FEED" in text and "40 %" in text and "1:23 left" in text
-    assert s._job_bar.isVisibleTo(s) and not s._btn_modes.isEnabled()
-    st.job_text, st.job_result = "", "target"
-    s._refresh()
-    assert played == ["move_done"] and s._alarm_banner.text() == "LIMITS OK"
-    assert s._btn_modes.isEnabled()
-
-
-def test_goto_button_starts_and_stops_a_move(screen, monkeypatch):
-    s, st = screen
-    import ui.goto_dialog as gd
-    monkeypatch.setattr(cfg, "GOTO_RATE_MM_MIN", 60.0)
-    st.mem_stop_z[0] = 100_000
-
-    class Pick(gd.GotoDialog):
-        def exec_(self):
-            self.choice = "zstop"
-            return 1
-    monkeypatch.setattr(gd, "GotoDialog", Pick)
-    s._btn_goto.click()
-    assert s._mover.running
-    s._refresh()
-    assert "STOP" in s._btn_goto.text()
-    s._btn_goto.click()
-    s._mover.wait(5)
-    assert st.job_result == "abort"
+# The GO TO dialog, job banner and beeps are part of the HMI redesign, which is
+# not ported to this branch yet.  The tests above cover the GO TO mover and the
+# half-nut progress/start-of-cut records in the core.
