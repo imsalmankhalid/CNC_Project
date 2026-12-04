@@ -221,8 +221,12 @@ Interlocks elsewhere:
 
 ## Debug trace (for hardware debugging)
 
-The trace is on when `cfg.DEBUG_HAL = True` or the environment variable
-`LATHE_DEBUG_HAL=1` is set. Output goes to the console and to
+Trace records are logged at INFO, so they are always in the log. `cfg.DEBUG_HAL = True` or
+`LATHE_DEBUG_HAL=1` adds the per-step handwheel/HAL lines. Besides the table below there are
+`session.start/hardware/end`, `mode.enter/confirm/exit` (every wizard press with the setup
+values), `safety.limit`, `safety.estop`, `settings.change` and `system.error` (uncaught
+exceptions with traceback). `python log_setup.py --bundle` zips logs + config + calibration
+for a bug report; `python sim_run.py --verify-log` checks the algorithm records. Output goes to the console and to
 `lathe_rpi/logs/lathe.log`. Each record is one line, `event key=value ...`,
 written as `log.debug(KV("event", k=v))` (`log_setup.KV`). Formatting only
 happens if the level is enabled. Spaces in values become `_`. Read records

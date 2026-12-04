@@ -33,6 +33,7 @@ import logging
 from typing import TYPE_CHECKING
 
 import config as cfg
+from log_setup import KV
 from .state_manager import get_state
 
 if TYPE_CHECKING:
@@ -380,6 +381,12 @@ class MotionController:
         # either direction.  Motion on that axis is blocked while True.
         st.limit_z = st.limit_z_plus or st.limit_z_minus
         #st.limit_x = st.limit_x_plus or st.limit_x_minus 
+
+        switches = (st.limit_z_plus, st.limit_z_minus, st.limit_x_plus, st.limit_x_minus)
+        if switches != getattr(self, "_limit_switches", (False,) * 4):
+            self._limit_switches = switches
+            log.warning(KV("safety.limit", z_plus=switches[0], z_minus=switches[1], x_plus=switches[2],
+                           x_minus=switches[3], z=st.mtr_pos_z, x=st.mtr_pos_x, mode=st.mode))
 
         if self._debug:
             snapshot = (st.limit_z, st.limit_x)

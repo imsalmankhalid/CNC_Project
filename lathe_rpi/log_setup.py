@@ -132,10 +132,54 @@ def setup_logging(force: bool = False) -> str | None:
     logging.getLogger("log_setup").info(KV(
         "machine.geometry", z_steps_mm=cfg.Z_STEPS_PER_MM, x_steps_mm=cfg.X_STEPS_PER_MM,
         z_cal=cfg.Z_STEPS_PER_MM_CAL, x_cal=cfg.X_STEPS_PER_MM_CAL, max_step_hz=cfg.MAX_STEP_RATE_HZ))
+    logging.getLogger("log_setup").info(KV("session.start", **session_info()))
+    _install_crash_logging()
     return log_path
 
 
-TRACE_PREFIXES = ("machine.", "calib.", "motion.", "profile.", "radius.", "thread.", "halfnut.")
+def _git_version() -> str:
+    import subprocess
+    try:
+        out = subprocess.run(["git", "describe", "--always", "--dirty"], capture_output=True, text=True,
+                             timeout=2, cwd=os.path.dirname(os.path.abspath(__file__)))
+        return out.stdout.strip() or "unknown"
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def session_info() -> dict:
+    """Date (log lines only carry the time), software version and platform."""
+    import platform
+    import sys
+    from datetime import datetime
+    return {"date": datetime.now().strftime("%Y-%m-%d"), "version": _git_version(),
+            "python": platform.python_version(), "os": f"{platform.system()}-{platform.machine()}",
+            "argv": sys.argv[1:] or "-"}
+
+
+def _install_crash_logging() -> None:
+    """Uncaught exceptions (main or worker threads) go to the log with their traceback."""
+    import sys
+    import threading
+    crash_log = logging.getLogger("crash")
+
+    def main_hook(kind, value, tb):
+        crash_log.error(KV("system.error", thread="main", error=f"{kind.__name__}:{value}"),
+                        exc_info=(kind, value, tb))
+
+    def thread_hook(args):
+        if args.exc_type is SystemExit:
+            return
+        name = args.thread.name if args.thread else "?"
+        crash_log.error(KV("system.error", thread=name, error=f"{args.exc_type.__name__}:{args.exc_value}"),
+                        exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+
+    sys.excepthook = main_hook
+    threading.excepthook = thread_hook
+
+
+TRACE_PREFIXES = ("machine.", "calib.", "motion.", "profile.", "radius.", "thread.", "halfnut.",
+                  "session.", "system.", "mode.", "safety.", "settings.")
 
 
 def iter_traces(lines, prefix: str = ""):
@@ -146,10 +190,37 @@ def iter_traces(lines, prefix: str = ""):
             yield {"time": line[:8], "event": event, **fields}
 
 
+def make_bundle(out_dir: str | None = None) -> str:
+    """Zip the logs, configuration and saved calibration/settings for a bug report."""
+    import glob
+    import zipfile
+    from datetime import datetime
+    base = os.path.dirname(os.path.abspath(__file__))
+    log_path = _resolve_log_path(getattr(cfg, "LOG_FILE", "logs/lathe.log"))
+    out_dir = out_dir or os.path.dirname(log_path)
+    os.makedirs(out_dir, exist_ok=True)
+    zip_path = os.path.join(out_dir, f"support_{datetime.now():%Y%m%d_%H%M%S}.zip")
+    files = glob.glob(log_path + "*") + [os.path.join(base, f) for f in
+                                         ("config.py", cfg.AUTOCAL_FILE, "autocal_history.jsonl",
+                                          cfg.USER_SETTINGS_FILE)]
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in files:
+            if os.path.isfile(f):
+                rel = os.path.relpath(f, base)
+                z.write(f, os.path.basename(f) if rel.startswith("..") else rel)
+        z.writestr("version.txt", " ".join(f"{k}={v}" for k, v in session_info().items()) + "\n")
+    return zip_path
+
+
 if __name__ == "__main__":
     # python log_setup.py [logfile] [event-prefix]  ->  one JSON object per trace record
+    # python log_setup.py --bundle                  ->  logs/support_<time>.zip for a bug report
     import json
     import sys
+
+    if "--bundle" in sys.argv:
+        print(make_bundle())
+        sys.exit(0)
 
     path = sys.argv[1] if len(sys.argv) > 1 else _resolve_log_path(getattr(cfg, "LOG_FILE", "logs/lathe.log"))
     with open(path, encoding="utf-8", errors="replace") as f:

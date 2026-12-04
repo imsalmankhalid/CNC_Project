@@ -155,7 +155,7 @@ class HalfNutController:
             stop = "lever"
         else:
             stop = "abort"
-        log.debug(KV("halfnut.feed", feed_set=feed_mm, target=move_dist, moved=actual_moved,
+        log.info(KV("halfnut.feed", feed_set=feed_mm, target=move_dist, moved=actual_moved,
                      s=dt, stop=stop,
                      feed=actual_moved / cfg.Z_STEPS_PER_MM / dt * 60.0 if dt else 0.0))
 

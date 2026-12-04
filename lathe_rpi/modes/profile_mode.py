@@ -169,7 +169,7 @@ class ProfileMode(BaseMode):
         to_remove = s.stock_rad_cnt - rough_floor
         rough = max(0, math.ceil(to_remove / s.cut_depth_cnt))
         s.pass_total = rough + 1  # +1 finish pass
-        log.debug(KV("profile.plan", stock=s.stock_rad_cnt, retract=s.x_retract_cnt, floor=rough_floor,
+        log.info(KV("profile.plan", stock=s.stock_rad_cnt, retract=s.x_retract_cnt, floor=rough_floor,
                      doc=s.cut_depth_cnt, fin=s.fin_depth_cnt, passes=s.pass_total,
                      pts=list(zip(s.z_pos[:s.num_points], s.x_rad[:s.num_points]))))
 
@@ -241,7 +241,7 @@ class ProfileMode(BaseMode):
 
                 dt = time.monotonic() - t0
                 finish = pass_idx == s.pass_total - 1
-                log.debug(KV("profile.pass", n=pass_idx + 1, of=s.pass_total,
+                log.info(KV("profile.pass", n=pass_idx + 1, of=s.pass_total,
                              level="profile" if finish else s.stock_rad_cnt - (pass_idx + 1) * s.cut_depth_cnt,
                              x_lo=x_lo, depth_mm=(s.stock_rad_cnt - x_lo) * x_mm, mm=dist, s=dt,
                              feed=dist / dt * 60.0 if dt else 0.0, feed_set=feed_mm))
