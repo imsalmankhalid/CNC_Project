@@ -19,9 +19,9 @@ Pushing to GitHub needs credentials that this machine did not have.
 |---|---|---|
 | Z handwheel travel | `Z_HANDWHEEL = 0.600 in` | target |
 | X handwheel travel | `X_HANDWHEEL = 0.100 in` | target |
-| Encoder counts/rev | `X = 125`, `Z = 200` | **measured** from `CALIB seg` (124–125 / 199–200) |
-| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 256.0` | X verified 11-25. **Z verified 11-27** (operator: 0.6 in on display = 0.6 in on dial) |
-| Resulting jog | X 3.7 steps/count (466/rev), Z 19.5 steps/count (3,901/rev) | |
+| Encoder counts/rev | `X = 125`, `Z = 200` | measured (Z: 198 on 12-05) |
+| Steps/mm override | `X_STEPS_PER_MM_CAL = 183.3`, `Z_STEPS_PER_MM_CAL = 168.0` | X verified 11-25. **Z VERIFIED 12-05 10:43: one full turn, display 0.5966 in, dial 0.5968 in (2,532 steps = 167.0 steps/mm).** 168.0 is an operator edit of my 166.0 (within 0.6 %) |
+| Resulting jog | X 3.7 steps/count (466/rev), Z 12.8 steps/count (2,560/rev) | |
 | Jog sliders | X and Z **same**: `JOG_RATIO_MIN/MAX/DEFAULT = 1.0 / 4.0 / 1.0` | persisted in `user_settings.json` |
 | Motor | **both axes 800 steps/rev** (`X_/Z_MTR_CNT_PER_REV = 800`, ClearPath StepsPerRev) | Z drive MSP limits: 13,333 sps, 66,667 sps², 50-step tracking (see MSP section) |
 | Jog algorithm | **X and Z identical** (11-27→12-05): both use `_jog_hardware(ax)` – hardware-timed lgpio pulse train, rate = min(owed / `JOG_SMOOTH_S` 0.10 s, stopping-distance limit, `MAX_STEP_RATE_SPS` 8000), accel ≤ `STEP_ACCEL_SPS2` 20000, 10 ms segments, 50 ms look-ahead, backlog `JOG_MAX_BACKLOG_REVS` = 1 turn, same pulse width `STEP_PULSE_US` 20 µs. Software `_jog_axis` is only the fallback for HALs without pulse trains (mock/pigpio) | |
@@ -141,6 +141,54 @@ File: `/home/cnc/CNC_Project/Z Motor..xml` (untracked; 500 KB). Drive `CPM-SDSK-
   AutoTune on Z in MSP (or compare with X's gains). Do not change MSP without recording it here.
 
 ## Change history (newest first)
+
+### 2026-12-05 11:30 – Z calibration verified  *(not committed; no tests run)*
+- Complete 1 rev, ZERO first: display 0.5966 in, dial 0.5968 in; trace: 2,532 steps, ~12.7 steps/count → 167.0 steps/mm. Agrees with turns #4/#5 (166.4, 166.1) and with the mechanical 160 within 4 %.
+- Config (`Z_STEPS_PER_MM_CAL` 168.0, operator edit) left unchanged. Earlier 118–135 steps/mm turns were not reproduced → dial/zero artefacts, not lost steps (see 11:15 entry).
+- Remaining to verify: Z in the − direction repeats (this turn was −), jog 2–4×, half-nut feed rate at 50 IPM (≈ 2,800 steps/s now), and X/Z shared follower feel on the machine.
+
+### 2026-12-05 11:15 – Z turn #5 (dial 0.49) agrees with #4 → 166 steps/mm  *(not committed; no tests run)*
+- Operator cleared the logs (10:32), so `logs/*.log` start at 10:32. Turn #5 (10:33, 2,067 steps, display 0.6001 in, dial 0.49 in) = **166.1 steps/mm**; turn #4 (10:27) = 166.4 steps/mm – agree within 0.2 %.
+- This is within 4 % of the mechanical value (5 mm lead ÷ 800 steps/rev, 28:28 pulleys = **160 steps/mm**, 6.25 µm/step). The earlier turns (118–135 steps/mm, 7.4–8.5 µm/step) would exceed
+  the mechanical distance per step, which the carriage cannot do → they are suspect (dial reading / indicator setup / zero), not evidence of lost steps. **This supersedes the 11:00 "Z loses steps" entry**
+  unless the next turns drift again.
+- `Z_STEPS_PER_MM_CAL` 136.0 → **166.0** → 12.6 steps/count, 2,530 steps/rev, predicted 0.600 in/rev. Next: 2–3 more turns in both directions; if they stay at 160–170, set 160 (mechanical) or keep 166.
+
+### 2026-12-05 11:00 – Z turn #4 (dial 0.503) – scatter growing; calibration set to mean 136  *(not committed; no tests run)*
+- Operator had hand-edited `Z_STEPS_PER_MM_CAL` 125.5 → 140. Turn #4 (ZERO 10:27:18, 2,126 steps at 10.6 steps/count): display 0.6001, dial **0.503** → 166.4 steps/mm.
+- All one-turn runs, same direction, config-independent (commanded steps vs dial): 2,404→0.767 (123.4, 8.10 µm/step) · 1,862→0.621 (118.0, 8.47) · 1,835→0.534 (135.3, 7.39) · 2,126→0.503 (166.4, 6.01).
+  Mean 135.8; real distance per step has fallen 26 % in 20 min (10:07→10:27) with nothing changed in the algorithm.
+- Physics: the carriage cannot move MORE than the commanded steps, so the largest µm/step ever seen (≈10 µm, 97–105 steps/mm, 11-22 single-step, ~50–90 sps) is the best estimate of the true
+  value and every smaller reading is lost steps. Lost fraction vs step rate: ~45–90 sps ≈ 0 %, 270–450 sps ≈ 15–35 %, ≥ 1000 sps ≈ 85 %. A mechanical slip (coupling/set-screw/belt) or drive trip
+  (Critical Tracking, TrkErrLim 50 steps; Critical RMS alerts) both fit; a pure calibration error does not. Set `Z_STEPS_PER_MM_CAL = 136.0` (mean) only as a stopgap.
+- Do before more calibration: (1) mark the Z motor shaft and the screw/pinion; command 800 steps – does the shaft make exactly 1 rev and the carriage move the matching distance?
+  (2) check coupling/belt set screws and carriage gib/lead-screw binding; (3) MSP: watch Tracking Error while jogging; (4) `calibration_tool.py --axis z --rate-test`.
+
+### 2026-12-05 10:40 – Z re-check: scatter, not calibration  *(not committed; no tests run)*
+- Turn T3 (ZERO 10:13:36, 4 segments, 198 counts, 1,835 steps = 9.27 steps/count): display 0.5971, dial **0.534** → 135.3 steps/mm.
+  Three one-turn runs in the SAME direction (−): 2,404 steps → 0.767 in (123.4), 1,862 → 0.621 (118.1), 1,835 → 0.534 (135.3).
+  Real µm per commanded step: 8.10 / 8.47 / 7.39 (±7 %); T2 and T3 had nearly equal steps but the dial differs by 0.087 in (2.2 mm).
+- **Encoder re-check:** counts per turn are 198 / 199 / 198 (11-22: 199–200) → ~200 PPR, user stops ≈ 0.5 % short; `Z_ENC_CNT_PER_REV = 200` stays. It only sets steps/count, not the scatter.
+- **Backlash is not the explanation:** T2 started after a reversal (should read low) yet reads higher than T3, which started with no reversal.
+- Likelihood: the Z motor/drive loses (or adds) a few hundred steps at random during these 200–550 sps moves (T3 ≈ 330 steps ≈ 18 % short of 8.4 µm/step). Consistent with the vibration,
+  Z's `Critical Tracking` alert history (TrkErrLim = 50 steps) and Z's higher gains vs X (X is repeatable). NOT a config error.
+- `Z_STEPS_PER_MM_CAL` 121.0 → **125.5** (mean of 3). Predicted 0.600 in/rev on average, individual turns ±7 %.
+- **Next (operator):** in MSP watch Tracking Error / velocity while jogging Z; try X's gains on Z or AutoTune Z; or run `test/calibration_tool.py --axis z --rate-test`
+  (same open-loop steps at several rates: shows whether steps are lost without the hand-wheel in the loop). Also mechanically: dial base/plunger rigidity, motor coupling set screw.
+
+### 2026-12-05 10:25 – Z fine tune: 123.4 → 121.0 steps/mm  *(not committed; no tests run)*
+- ZERO pressed, one turn (4 segments, 199 counts, ~1,870 steps incl. 9.4 steps/count): display 0.5966 in, dial 0.621 in → 118.6 steps/mm
+  (previous turn: 123.4). Mean **121.0** (±2 % each way) → 9.2 steps/count, 1,845 steps/rev, predicted 0.600 in/rev.
+- Dial reading and DRO both differ ~±4 % between turns; further tuning below ~2 % is within run-to-run noise.
+
+### 2026-12-05 10:15 – Z re-calibrated (123.4 steps/mm, 200 counts/rev)  *(not committed; no tests run)*
+- Operator had uncommitted-edited `Z_ENC_CNT_PER_REV 200→125` and `Z_STEPS_PER_MM_CAL 256→100`; with those 1 rev showed DRO 0.9504 in, dial 0.767 in.
+- Trace (5 segments = one turn, shared X/Z follower, 200–487 sps): 198 encoder counts, 2,404 steps → dial 0.767 in = **123.4 steps/mm**; encoder ≈ 198–200 counts/rev
+  (the 0.9504 was just 198 counts ÷ 125). Set `Z_ENC_CNT_PER_REV = 200`, `Z_STEPS_PER_MM_CAL = 123.4` → 9.4 steps/count, 1,881 steps/rev, predicted 0.600 in.
+- **Discrepancy:** 11-27 13:36 verified 256 steps/mm; now 123 (≈ 2.07×) with `Z Motor..xml` StepsPerRev still 800 (file last exported 11-27 13:09). Something
+  changed: drive step setting changed after that export (re-export `Z Motor..xml`), mechanical change (belt/gear/lead), or the new shared follower loses/doubles steps at low rate
+  (VIB shows 8–10 underruns of up to 23 ms per movement at 200–487 sps). If Z is again off after this, run `--axis z --rate-test`.
+- `git push` of commit `5f286b8` (X/Z shared algorithm) succeeded: `origin/cnc_lathe` = `5f286b8`.
 
 ### 2026-12-05 – X and Z now use the same step algorithm  *(not committed; no test suite run, per operator)*
 - Request: analyse X vs Z drive algorithms and make them the same (same step commands / pulse settings).

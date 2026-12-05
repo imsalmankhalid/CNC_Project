@@ -11,12 +11,12 @@ Z_MTR_PULLEY      = 28       # teeth on Z motor pulley
 Z_SCR_PULLEY      = 28       # teeth on Z screw pulley
 Z_SCR_PITCH       = 5.0      # Z lead-screw pitch (mm)
 Z_HANDWHEEL       = 0.600 * 25.4   # Z carriage travel (mm) per handwheel rev = 0.600 in (target)
-Z_ENC_CNT_PER_REV = 200      # measured 11-22 15:13: 199-200 counts per handwheel rev
+Z_ENC_CNT_PER_REV = 200      # 198 counts measured for 1 turn on 12-05 (199-200 on 11-22)
 Z_MTR_CNT_PER_REV = 800      # motor steps / rev = ClearPath StepsPerRev (MSP)
 Z_MAX_TRAVEL_MM   = 1000     # maximum travel range (mm)
 # Measured motor steps per mm of REAL carriage travel (from test/calibration_tool.py).
 # None = derive from the screw pitch / pulley ratio above.
-Z_STEPS_PER_MM_CAL = 256.0   # PROVISIONAL 11-27 13:15: mean of 3 clean slow turns (322, 286, 261; +-10% run-to-run); see ENGINEERING_LOG
+Z_STEPS_PER_MM_CAL = 168.0   # 12-05: last two turns agree (166.4, 166.1); mechanical 5 mm lead/800 steps = 160
 
 # ── X-Axis mechanics ────────────────────────────────────────────────────────
 X_MTR_PULLEY      = 24
