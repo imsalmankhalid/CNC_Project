@@ -78,6 +78,22 @@ class HardwareInterface(abc.ABC):
         """Stop sending and discard any queued pulses immediately."""
         raise NotImplementedError
 
+    # Same hardware-timed pulse train for X (handwheel jog).  Positive = +X in
+    # the motor's own sense (the LimitGuard applies the X direction toggle).
+    supports_x_pulse_train: bool = False
+
+    def x_train_queue(self, count: int, period_us: int, forward: bool = True) -> bool:
+        raise NotImplementedError
+
+    def x_train_room(self) -> int:
+        raise NotImplementedError
+
+    def x_train_busy(self) -> bool:
+        raise NotImplementedError
+
+    def x_train_abort(self) -> None:
+        raise NotImplementedError
+
     @abc.abstractmethod
     def enable_z_motor(self, enabled: bool) -> None:
         """Assert / de-assert the Z servo ENABLE line."""

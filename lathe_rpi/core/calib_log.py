@@ -166,11 +166,12 @@ class CalibRecorder:
 
 
 class ZJogTrace:
-    """Per-movement statistics of the Z hardware jog follower ("VIB seg")."""
+    """Per-movement statistics of the hardware jog follower ("VIB seg"), per axis."""
 
     _WIN_S = 0.05   # window for measuring hand speed
 
-    def __init__(self) -> None:
+    def __init__(self, axis: str = "z") -> None:
+        self._axis = axis.upper()
         self.enabled = bool(getattr(cfg, "CALIB_TRACE", True))
         if self.enabled:
             _ensure_file_handler()
@@ -232,11 +233,11 @@ class ZJogTrace:
         s, self._s = self._s, None
         stops = s["stops"]
         log.info(
-            "VIB seg axis=Z d_enc=%+d steps=%d dur=%.2fs hand_peak_sps=%.0f "
+            "VIB seg axis=%s d_enc=%+d steps=%d dur=%.2fs hand_peak_sps=%.0f "
             "rate_peak_sps=%.0f at_max_s=%.2f owed_max=%.0f dropped=%.0f "
             "stops=%d hard_stops=%d last_stop_sps=%.0f underruns=%d "
             "underrun_max_ms=%.1f loop_max_ms=%.1f reversals=%d",
-            enc - s["enc0"], s["steps"], s["t_chg"] - s["t0"], s["hand_max"],
+            self._axis, enc - s["enc0"], s["steps"], s["t_chg"] - s["t0"], s["hand_max"],
             s["rate_max"], s["sat_s"], s["owed_max"], s["dropped"], len(stops),
             sum(1 for r in stops if r > 1000), stops[-1] if stops else 0.0,
             s["under_n"], s["under_max"] * 1e3, s["loop_max"] * 1e3, s["rev"])

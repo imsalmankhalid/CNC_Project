@@ -70,8 +70,8 @@ class LimitGuard:
             if block == 0:
                 block = self._last_dir[ax] or BOTH
                 setattr(st, attr, block)
-                if ax == "z" and getattr(self._hw, "supports_z_pulse_train", False):
-                    self._hw.z_train_abort()
+                if getattr(self._hw, f"supports_{ax}_pulse_train", False):
+                    getattr(self._hw, f"{ax}_train_abort")()
                 log.warning("LIMIT %s hit: motor stopped, %s blocked", ax.upper(),
                             "both directions" if block == BOTH
                             else ("+" if block > 0 else "-") + " direction")
@@ -119,3 +119,13 @@ class LimitGuard:
             return False
         self._last_dir["z"] = d
         return self._hw.z_train_queue(count, period_us, forward)
+
+    def x_train_queue(self, count: int, period_us: int, forward: bool = True) -> bool:
+        d = 1 if forward else -1
+        self.update()
+        if self._state.limit_blocks("x", d):
+            return False
+        self._last_dir["x"] = d
+        # DRO and limit logic stay logical; only the motor sense is flipped.
+        return self._hw.x_train_queue(count, period_us,
+                                      forward != bool(self._state.x_dir_invert))

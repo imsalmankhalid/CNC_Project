@@ -285,15 +285,16 @@ class Axis:
 
 def move_pulse_train(ax: "Axis", steps: int, rate_sps: float,
                      accel: float = 20000.0) -> None:
-    """Z only: move exactly *steps* with the SAME hardware-timed pulse path the
-    jog and half-nut use (10 ms segments, trapezoid speed profile)."""
+    """Move exactly *steps* with the SAME hardware-timed pulse path the jog and
+    half-nut use (10 ms segments, trapezoid speed profile); X or Z."""
     hw = ax.hw
+    room, queue, busy = (getattr(hw, f"{ax.key}_train_{n}") for n in ("room", "queue", "busy"))
     forward = steps > 0
     left, rate, seg = abs(steps), 0.0, 0.010
     sched_end = time.perf_counter()
     while left > 0:
         now = time.perf_counter()
-        if sched_end - now > 0.025 or hw.z_train_room() <= 0:
+        if sched_end - now > 0.025 or room() <= 0:
             time.sleep(0.001)
             continue
         brake = (rate * rate) / (2.0 * accel)          # steps needed to stop
@@ -303,12 +304,12 @@ def move_pulse_train(ax: "Axis", steps: int, rate_sps: float,
             rate = min(rate_sps, max(200.0, rate + accel * seg))
         count = min(left, max(1, round(rate * seg)))
         period_us = max(40, round(1e6 / rate))
-        if not hw.z_train_queue(count, period_us, forward):
+        if not queue(count, period_us, forward):
             time.sleep(0.001)
             continue
         sched_end = max(sched_end, now) + count * period_us * 1e-6
         left -= count
-    while hw.z_train_busy():
+    while busy():
         time.sleep(0.002)
 
 
@@ -504,7 +505,7 @@ def test_rate(ses: Session, ax: Axis, prog: Progress, units: str,
               steps: int, preload: int) -> None:
     """Same number of steps at different speeds / pulse paths."""
     runs = [("software", 300), ("software", 1500)]
-    if ax.key == "z" and getattr(ax.hw, "supports_z_pulse_train", False):
+    if getattr(ax.hw, f"supports_{ax.key}_pulse_train", False):
         runs += [("pulse-train", 300), ("pulse-train", 1000),
                  ("pulse-train", 3000), ("pulse-train", 8000)]
     direction = 1
@@ -751,7 +752,7 @@ def main(argv=None) -> None:
 
     axes = ("x", "z") if args.axis == "both" else (args.axis,)
     if args.rate_test:
-        per_axis = 6 if "z" in axes and args.axis != "x" else 2
+        per_axis = 6
         prog = Progress(per_axis * len(axes) if args.axis == "both" else per_axis)
     else:
         per_axis = 2 * args.trials + 2 + 2

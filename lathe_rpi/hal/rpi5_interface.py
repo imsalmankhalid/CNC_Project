@@ -288,6 +288,11 @@ class Rpi5Interface(HardwareInterface):
         if counts == 0 or not step_pin or not dir_pin:
             return
 
+        ax = "z" if step_pin is self._z_step_pin else "x"
+        deadline = time.perf_counter() + 0.5
+        while self._train_busy(ax) and time.perf_counter() < deadline:
+            time.sleep(0.001)          # never mix two pulse sources on one pin
+
         self._set_dir(step_pin, dir_pin, counts > 0)
 
         n = abs(counts)
@@ -315,43 +320,76 @@ class Rpi5Interface(HardwareInterface):
             self._last_dir[step_pin] = forward
             self._busy_wait(self._dir_settle_s)
 
-    # ── Hardware-timed Z pulse train (lgpio software-timed PWM queue) ────────
+    # ── Hardware-timed pulse trains (lgpio software-timed PWM queue) ─────────
     # lgpio clocks these pulses in its own C thread, so the step rate stays
     # even when the Python/GIL side (UI refresh, logging) stalls for ms.
+    # X and Z use exactly the same code; only the pins differ.
 
     supports_z_pulse_train = True
+    supports_x_pulse_train = True
 
     def _lgpio(self):
         import lgpio
         return lgpio, Device.pin_factory._handle
 
-    def z_train_queue(self, count: int, period_us: int, forward: bool = True) -> bool:
-        if count <= 0 or not self._z_step_pin or not self._z_dir_pin:
+    def _axis_pins(self, ax: str):
+        if ax == "z":
+            return self._z_step_pin, self._z_dir_pin, cfg.GPIO_Z_STEP
+        return self._x_step_pin, self._x_dir_pin, cfg.GPIO_X_STEP
+
+    def _train_queue(self, ax: str, count: int, period_us: int, forward: bool) -> bool:
+        step_pin, dir_pin, gpio = self._axis_pins(ax)
+        if count <= 0 or not step_pin or not dir_pin:
             return False
         lg, h = self._lgpio()
-        if lg.tx_room(h, cfg.GPIO_Z_STEP, lg.TX_PWM) <= 0:
+        if lg.tx_room(h, gpio, lg.TX_PWM) <= 0:
             return False
-        self._set_dir(self._z_step_pin, self._z_dir_pin, forward)
+        self._set_dir(step_pin, dir_pin, forward)
         on_us = max(1, min(int(cfg.STEP_PULSE_US), period_us // 2))
-        return lg.tx_pulse(h, cfg.GPIO_Z_STEP, on_us, period_us - on_us, 0, count) >= 0
+        return lg.tx_pulse(h, gpio, on_us, period_us - on_us, 0, count) >= 0
 
-    def z_train_room(self) -> int:
+    def _train_room(self, ax: str) -> int:
         lg, h = self._lgpio()
-        return max(0, lg.tx_room(h, cfg.GPIO_Z_STEP, lg.TX_PWM))
+        return max(0, lg.tx_room(h, self._axis_pins(ax)[2], lg.TX_PWM))
 
-    def z_train_busy(self) -> bool:
+    def _train_busy(self, ax: str) -> bool:
         lg, h = self._lgpio()
-        return lg.tx_busy(h, cfg.GPIO_Z_STEP, lg.TX_PWM) == 1
+        return lg.tx_busy(h, self._axis_pins(ax)[2], lg.TX_PWM) == 1
 
-    def z_train_abort(self) -> None:
+    def _train_abort(self, ax: str) -> None:
         lg, h = self._lgpio()
+        gpio = self._axis_pins(ax)[2]
         # lgpio raises 'bad PWM micros' if the queue is already idle.
-        if lg.tx_busy(h, cfg.GPIO_Z_STEP, lg.TX_PWM) != 1:
+        if lg.tx_busy(h, gpio, lg.TX_PWM) != 1:
             return
         try:
-            lg.tx_pulse(h, cfg.GPIO_Z_STEP, 0, 0, 0, 0)
+            lg.tx_pulse(h, gpio, 0, 0, 0, 0)
         except lg.error:
             pass
+
+    def z_train_queue(self, count: int, period_us: int, forward: bool = True) -> bool:
+        return self._train_queue("z", count, period_us, forward)
+
+    def z_train_room(self) -> int:
+        return self._train_room("z")
+
+    def z_train_busy(self) -> bool:
+        return self._train_busy("z")
+
+    def z_train_abort(self) -> None:
+        self._train_abort("z")
+
+    def x_train_queue(self, count: int, period_us: int, forward: bool = True) -> bool:
+        return self._train_queue("x", count, period_us, forward)
+
+    def x_train_room(self) -> int:
+        return self._train_room("x")
+
+    def x_train_busy(self) -> bool:
+        return self._train_busy("x")
+
+    def x_train_abort(self) -> None:
+        self._train_abort("x")
 
     @staticmethod
     def _busy_wait(seconds: float) -> None:

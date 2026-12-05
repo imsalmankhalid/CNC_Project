@@ -51,6 +51,18 @@ def _debug_enabled() -> bool:
     return bool(getattr(cfg, "DEBUG_HAL", False))
 
 
+class _HwJog:
+    """Per-axis state of the hardware-timed jog follower."""
+
+    def __init__(self, trace) -> None:
+        self.target = 0.0       # motor steps the handwheel asks for
+        self.cmd = 0            # motor steps queued so far
+        self.rate = 0.0         # current step rate (steps/s)
+        self.dir = 0            # direction of the running pulse train
+        self.sched_end = 0.0    # when queued pulses finish
+        self.vib = trace
+
+
 class MotionController:
     """
     Drives Z and X servos from handwheel encoder inputs.
@@ -80,12 +92,8 @@ class MotionController:
         self._calib = CalibRecorder(hw, self._state)
 
         # Z hardware-timed follower state (Pi 5 pulse train)
-        self._zs_target: float = 0.0      # motor steps the handwheel asks for
-        self._zs_cmd: int = 0             # motor steps queued so far
-        self._zs_rate: float = 0.0        # current step rate (steps/s)
-        self._zs_dir: int = 0             # direction of the running pulse train
-        self._zs_sched_end: float = 0.0   # when queued pulses finish
-        self._vib = ZJogTrace()
+        # Hardware-timed follower state, one per axis (identical for X and Z)
+        self._hj = {"x": _HwJog(ZJogTrace("x")), "z": _HwJog(ZJogTrace("z"))}
 
         # Last logged limit-switch snapshot (for change-only debug logging)
         self._limits_log: tuple | None = None
@@ -162,13 +170,17 @@ class MotionController:
     # ── Handwheel jog (X and Z share one routine) ────────────────────────────
 
     def _process_x_handwheel(self) -> None:
-        self._jog_axis("x")
+        self._jog("x")
 
     def _process_z_handwheel(self) -> None:
-        if getattr(self._hw, "supports_z_pulse_train", False):
-            self._jog_z_hardware()
+        self._jog("z")
+
+    def _jog(self, ax: str) -> None:
+        """Hardware-timed follower where the HAL supports it, else whole steps."""
+        if getattr(self._hw, f"supports_{ax}_pulse_train", False):
+            self._jog_hardware(ax)
         else:
-            self._jog_axis("z")
+            self._jog_axis(ax)
 
     def _jog_axis(self, ax: str) -> None:
         """
@@ -220,64 +232,72 @@ class MotionController:
         setattr(self, buf_attr, buf)
         setattr(self, old_attr, enc_new)
 
-    # Z hardware-timed jog.  Z needs ~50 motor steps per encoder count, so
-    # firing them as a burst per count made the drive start/stop ~35x per
-    # second (vibration).  Instead the step RATE follows the handwheel smoothly.
+    # Hardware-timed jog, identical for X and Z.  Firing each encoder count's
+    # steps as a burst makes the drive start/stop every count (vibration, worst
+    # on Z with ~20 steps/count).  Instead the step RATE follows the handwheel.
     _SEG_S = 0.010        # queued segment length (lgpio pauses on shorter ones)
     _LOOKAHEAD_S = 0.050  # pulses queued ahead: rides out Python/GIL stalls
     _MIN_RATE_SPS = 200   # slowest rate while creeping to a stop
 
-    def _jog_z_hardware(self) -> None:
+    def _jog_hardware(self, ax: str) -> None:
         hw, st = self._hw, self._state
+        j = self._hj[ax]
+        name = ax.upper()
+        q_queue = getattr(hw, f"{ax}_train_queue")
+        q_room = getattr(hw, f"{ax}_train_room")
+        q_busy = getattr(hw, f"{ax}_train_busy")
+        q_abort = getattr(hw, f"{ax}_train_abort")
+        pos_attr, old_attr = f"mtr_pos_{ax}", f"_{ax}_enc_old"
+
         now = time.perf_counter()
-        enc = hw.get_z_encoder()
-        d_enc = enc - self._z_enc_old
-        self._z_enc_old = enc
+        enc = (hw.get_x_encoder if ax == "x" else hw.get_z_encoder)()
+        d_enc = enc - getattr(self, old_attr)
+        setattr(self, old_attr, enc)
 
-        if st.halfnut_feeding:            # the half-nut feed owns the motor
-            self._zs_target = float(self._zs_cmd)
-            self._zs_rate, self._zs_dir = 0.0, 0
+        if ax == "z" and st.halfnut_feeding:   # the half-nut feed owns Z
+            j.target = float(j.cmd)
+            j.rate, j.dir = 0.0, 0
             return
-        if self._zs_dir and st.limit_blocks("z", self._zs_dir):
-            hw.z_train_abort()
+        if j.dir and st.limit_blocks(ax, j.dir):
+            q_abort()
             # Pulses still queued were discarded: take them off the DRO.
-            unsent = round(max(0.0, self._zs_sched_end - now) * self._zs_rate)
-            self._zs_cmd -= self._zs_dir * unsent
-            st.mtr_pos_z -= self._zs_dir * unsent
-            self._zs_target = float(self._zs_cmd)
-            self._zs_rate, self._zs_dir = 0.0, 0
-            self._zs_sched_end = now
+            unsent = round(max(0.0, j.sched_end - now) * j.rate)
+            j.cmd -= j.dir * unsent
+            setattr(st, pos_attr, getattr(st, pos_attr) - j.dir * unsent)
+            j.target = float(j.cmd)
+            j.rate, j.dir = 0.0, 0
+            j.sched_end = now
             return
 
-        spc = self._jog_ratio("z") / cfg.Z_COUNT_ADJ_INV      # steps per count
-        self._zs_target += d_enc * spc
-        owed = self._zs_target - self._zs_cmd
-        cap = cfg.JOG_MAX_BACKLOG_REVS * cfg.Z_ENC_CNT_PER_REV * spc
+        spc = self._jog_ratio(ax) / getattr(cfg, f"{name}_COUNT_ADJ_INV")  # steps/count
+        j.target += d_enc * spc
+        owed = j.target - j.cmd
+        cap = cfg.JOG_MAX_BACKLOG_REVS * getattr(cfg, f"{name}_ENC_CNT_PER_REV") * spc
         if abs(owed) > cap:               # turning faster than the motor can go
-            self._vib.dropped(abs(owed) - cap)
-            self._zs_target = self._zs_cmd + (cap if owed > 0 else -cap)
-            owed = self._zs_target - self._zs_cmd
-        self._vib.tick(now, enc, owed, spc)
+            j.vib.dropped(abs(owed) - cap)
+            j.target = j.cmd + (cap if owed > 0 else -cap)
+            owed = j.target - j.cmd
+        j.vib.tick(now, enc, owed, spc)
 
-        busy = hw.z_train_busy()
+        busy = q_busy()
         if abs(owed) < 1:
-            if not busy and now >= self._zs_sched_end:
-                if self._zs_dir:
-                    self._vib.stopped(self._zs_rate)
-                self._zs_rate, self._zs_dir = 0.0, 0
+            if not busy and now >= j.sched_end:
+                if j.dir:
+                    j.vib.stopped(j.rate)
+                j.rate, j.dir = 0.0, 0
             return
-        if self._zs_sched_end - now > self._LOOKAHEAD_S:
+        if j.sched_end - now > self._LOOKAHEAD_S:
             return                        # enough pulses already queued
 
         direction = 1 if owed > 0 else -1
-        reversed_ = bool(self._zs_dir and direction != self._zs_dir)
+        reversed_ = bool(j.dir and direction != j.dir)
         if reversed_:
             if busy:
                 return                    # reverse only once the train is idle
-            self._vib.stopped(self._zs_rate)
-            self._zs_rate = 0.0
-        if st.limit_blocks("z", direction):
-            self._zs_target = float(self._zs_cmd)
+            j.vib.stopped(j.rate)
+            j.rate = 0.0
+        if st.limit_blocks(ax, direction):
+            j.target = float(j.cmd)
             return
 
         # Rate follows how much is owed (smooth catch-up), accel/speed limited,
@@ -285,21 +305,20 @@ class MotionController:
         a, seg = cfg.STEP_ACCEL_SPS2, self._SEG_S
         v_stop = a * (math.sqrt(seg * seg + 2.0 * abs(owed) / a) - seg)
         want = min(abs(owed) / cfg.JOG_SMOOTH_S, v_stop, cfg.MAX_STEP_RATE_SPS)
-        max_up = self._zs_rate + cfg.STEP_ACCEL_SPS2 * self._SEG_S
-        max_dn = self._zs_rate - cfg.STEP_ACCEL_SPS2 * self._SEG_S
+        max_up = j.rate + a * seg
+        max_dn = j.rate - a * seg
         rate = max(self._MIN_RATE_SPS, min(max_up, max(max_dn, want)))
         rate = min(rate, cfg.MAX_STEP_RATE_SPS)
-        count = min(int(abs(owed)), max(1, round(rate * self._SEG_S)))
+        count = min(int(abs(owed)), max(1, round(rate * seg)))
         period_us = max(2 * int(cfg.STEP_PULSE_US), round(1e6 / rate))
-        if hw.z_train_room() <= 0 or not hw.z_train_queue(count, period_us,
-                                                         direction > 0):
+        if q_room() <= 0 or not q_queue(count, period_us, direction > 0):
             return
-        starved = now - self._zs_sched_end if self._zs_dir and not reversed_ else 0.0
-        self._vib.queued(count, rate, starved, reversed_)
-        self._zs_sched_end = max(self._zs_sched_end, now) + count * period_us * 1e-6
-        self._zs_cmd += direction * count
-        st.mtr_pos_z += direction * count
-        self._zs_rate, self._zs_dir = rate, direction
+        starved = now - j.sched_end if j.dir and not reversed_ else 0.0
+        j.vib.queued(count, rate, starved, reversed_)
+        j.sched_end = max(j.sched_end, now) + count * period_us * 1e-6
+        j.cmd += direction * count
+        setattr(st, pos_attr, getattr(st, pos_attr) + direction * count)
+        j.rate, j.dir = rate, direction
 
     # ── Limit switch polling ─────────────────────────────────────────────────
 

@@ -24,7 +24,7 @@ Pushing to GitHub needs credentials that this machine did not have.
 | Resulting jog | X 3.7 steps/count (466/rev), Z 19.5 steps/count (3,901/rev) | |
 | Jog sliders | X and Z **same**: `JOG_RATIO_MIN/MAX/DEFAULT = 1.0 / 4.0 / 1.0` | persisted in `user_settings.json` |
 | Motor | **both axes 800 steps/rev** (`X_/Z_MTR_CNT_PER_REV = 800`, ClearPath StepsPerRev) | Z drive MSP limits: 13,333 sps, 66,667 sps², 50-step tracking (see MSP section) |
-| Jog algorithm | X and Z share `_jog_axis` (whole steps per count, backlog `JOG_MAX_BACKLOG_REVS = 1.0` handwheel turn = no step loss). Z on Pi 5: hardware-timed `_jog_z_hardware`, rate = min(owed / `JOG_SMOOTH_S` (0.10 s), **stopping-distance limit**, `MAX_STEP_RATE_SPS` 8,000), ≤ `STEP_ACCEL_SPS2` (20,000); lookahead **50 ms** | planned decel added 11-27 |
+| Jog algorithm | **X and Z identical** (11-27→12-05): both use `_jog_hardware(ax)` – hardware-timed lgpio pulse train, rate = min(owed / `JOG_SMOOTH_S` 0.10 s, stopping-distance limit, `MAX_STEP_RATE_SPS` 8000), accel ≤ `STEP_ACCEL_SPS2` 20000, 10 ms segments, 50 ms look-ahead, backlog `JOG_MAX_BACKLOG_REVS` = 1 turn, same pulse width `STEP_PULSE_US` 20 µs. Software `_jog_axis` is only the fallback for HALs without pulse trains (mock/pigpio) | |
 | Z reversal deadband | `0.0` | code kept |
 | Half-nut | active-low + inverted (engaged = switch open), Z+/Z- selector in UI | hardware-timed pulses on Pi 5 |
 | Limits | `LimitGuard` hard stop on all motion paths (X and Z); blocks direction of travel, back-off allowed; `LIMIT_RELEASE_S = 0.10` | added 11-27, not yet machine-tested |
@@ -141,6 +141,24 @@ File: `/home/cnc/CNC_Project/Z Motor..xml` (untracked; 500 KB). Drive `CPM-SDSK-
   AutoTune on Z in MSP (or compare with X's gains). Do not change MSP without recording it here.
 
 ## Change history (newest first)
+
+### 2026-12-05 – X and Z now use the same step algorithm  *(not committed; no test suite run, per operator)*
+- Request: analyse X vs Z drive algorithms and make them the same (same step commands / pulse settings).
+- **Analysis (before):** pulse width (`STEP_PULSE_US` 20 µs) and direction setup (`_set_dir`, 50 µs settle) were already shared. Everything else differed:
+  X = Python busy-wait steps (`x_step`, one step per call) in the motion thread, each encoder count fired as a burst (3.7 steps at 25 kHz,
+  above the drive's 13,333 sps VelLim), no speed/accel shaping, limit checked every 16 steps, direction toggle applied per step;
+  Z = lgpio hardware-timed pulse train with the smooth velocity follower (≤ 8000 sps, ≤ 20,000 sps², stopping-distance planning, 10 ms segments).
+  Both drives have identical VelLim/AccLim/TrkErrLim/StepsPerRev; only the gains differ.
+- **Change:** HAL has generic per-axis pulse train (`Rpi5Interface._train_*(ax)`; public `z_train_*` unchanged, new `x_train_*`, flags `supports_x_pulse_train`);
+  `LimitGuard.x_train_queue` applies the X direction toggle and the limit block (and aborts the X train on a hit, like Z);
+  `MotionController._jog_hardware(ax)` replaces `_jog_z_hardware` (per-axis state `_HwJog`, per-axis `VIB seg axis=X|Z` trace);
+  software `_send_steps` now waits for an active train on the same pin so two pulse sources never mix;
+  calibration-tool rate test uses the shared pulse path for X too (`--axis x --rate-test`). Half-nut stays Z-only (X has none).
+- **Verified (spare pins GPIO 18/15 – real lgpio hardware, simulated handwheel, not the motor pins):** 1 turn X = 465 steps = 0.0999 in, Z = 3901 steps = 0.5999 in
+  at 0.3 / 1 / 4 turns/s; X toggle flips the pulse direction; Z max accel change ≤ 24,000 sps² (limit 20,000 + 10 ms rounding), peak ≤ 8000 sps.
+- **Not yet machine-tested.** X behaviour changes (it was a software-burst path that worked well): watch for X feel – a catch-up lag of ~0.1 s and
+  a 200 steps/s minimum creep rate. If X feels worse, set `JOG_SMOOTH_S` lower (0.06) – it is shared, so Z changes too.
+- Existing tests use fake HALs that only define `z_train_*` (X stays on the software path there); run the suite when the operator asks.
 
 ### 2026-11-27 14:40 – X motor direction toggle  *(not committed; previous work committed as "Limit hard stop on all motion paths …")*
 - Operator: "add a toggle switch to flip X axis motor direction when needed … in the X axis box under the value display".
